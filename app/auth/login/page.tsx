@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuthStore } from '@/store/authStore';
 import { createClient } from '@/utils/supabase/client';
+import { resolveEffectiveRole } from '@/lib/auth/role-policy';
 import { ArrowRight, Mail, Lock, AlertCircle } from 'lucide-react';
 
 export default function LoginPage() {
@@ -39,7 +40,7 @@ function LoginForm() {
 
     const supabase = createClient();
     
-    // 1. Verify Password
+    // 1. Vérification du mot de passe
     const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password: password,
@@ -58,26 +59,41 @@ function LoginForm() {
       return;
     }
 
-    // 2. Check Verification Status
+    // 2. Vérification du statut de validation
     if (user.user_metadata?.verified === false) {
       setError('Votre compte n\'est pas encore vérifié. Veuillez retourner à l\'inscription.');
       setLoading(false);
       return;
     }
 
-    // 3. Login successfully
-    const isSystemAdmin = user.email?.toLowerCase() === 'admin@uplift.io' || user.user_metadata?.role === 'admin';
-    const name = user.user_metadata?.name || user.email?.split('@')[0] || '';
-    
-    login({ 
-      id: user.id, 
-      name, 
-      email: user.email || email.trim(), 
-      role: isSystemAdmin ? 'admin' : 'attendee' 
+    // 3. Récupération du profil RBAC et hydratation du store
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('full_name, slug, role, avatar_url')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    const effectiveRole = resolveEffectiveRole({
+      email: user.email,
+      appMetadataRole: user.app_metadata?.role,
+      profileRole: profile?.role,
     });
-    
-    if (isSystemAdmin) {
-      router.push('/admin');
+
+    const name = profile?.full_name || user.user_metadata?.name || user.email?.split('@')[0] || '';
+
+    login({
+      id: user.id,
+      name,
+      email: user.email || email.trim(),
+      role: effectiveRole,
+      slug: profile?.slug,
+      avatarUrl: profile?.avatar_url,
+    });
+
+    if (effectiveRole === 'admin') {
+      router.push(redirectTo && redirectTo.startsWith('/admin') ? redirectTo : '/admin');
+    } else if (effectiveRole === 'author') {
+      router.push(redirectTo || '/studio');
     } else {
       router.push(redirectTo || '/');
     }
@@ -143,7 +159,7 @@ function LoginForm() {
         <p className="text-center mt-lg text-sm text-[var(--text-muted)]">
           Pas encore de compte ?{' '}
           <Link href="/auth/register" className="text-[var(--brand-accent)] font-semibold hover:underline no-underline">
-            S'inscrire
+            S&apos;inscrire
           </Link>
         </p>
       </div>

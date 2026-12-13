@@ -1,13 +1,16 @@
 // store/authStore.ts
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { UserRole } from '@/lib/auth/role-policy';
 
 // Définition de la structure de l'utilisateur authentifié
-interface AuthUser {
+export interface AuthUser {
   id: string;
   name: string;
   email: string;
-  role: 'attendee' | 'admin';
+  role: UserRole;
+  slug?: string;
+  avatarUrl?: string | null;
 }
 
 // Définition de l'état d'authentification global
@@ -43,4 +46,3 @@ export const useAuthStore = create<AuthState>()(
     { name: 'ayibuzz-auth' }
   )
 );
-
