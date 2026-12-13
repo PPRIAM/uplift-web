@@ -9,8 +9,9 @@ import { useAdminLayoutStore } from '@/store/adminLayoutStore';
 import {
   LayoutDashboard, Calendar, Users, Ticket, ClipboardList,
   LogOut, Menu, X, ChevronRight, ChevronLeft, List, Mail,
-  Search, Megaphone, FileText, Scan, RefreshCw, Heart
+  Search, Megaphone, FileText, Scan, RefreshCw, Heart, UserCog
 } from 'lucide-react';
+import { resolveEffectiveRole } from '@/lib/auth/role-policy';
 
 // Configuration des items pour la section "Gestion"
 const gestionItems = [
@@ -22,6 +23,7 @@ const gestionItems = [
   { href: '/admin/speaker-applications', label: 'Candidatures', icon: FileText },
   { href: '/admin/tickets', label: 'Billets', icon: Ticket },
   { href: '/admin/sponsors', label: 'Sponsors', icon: Heart },
+  { href: '/admin/users', label: 'Utilisateurs', icon: UserCog },
 ];
 
 // Configuration des items pour la section "Outils"
@@ -68,14 +70,27 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     const syncSession = async () => {
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
-      
+
       if (session?.user) {
-        const isSystemAdmin = session.user.email?.toLowerCase() === 'admin@uplift.io' || session.user.user_metadata?.role === 'admin';
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('full_name, slug, role, avatar_url')
+          .eq('id', session.user.id)
+          .maybeSingle();
+
+        const effectiveRole = resolveEffectiveRole({
+          email: session.user.email,
+          appMetadataRole: session.user.app_metadata?.role,
+          profileRole: profile?.role,
+        });
+
         useAuthStore.getState().login({
           id: session.user.id,
-          name: session.user.user_metadata?.name || session.user.email?.split('@')[0] || 'Admin',
+          name: profile?.full_name || session.user.user_metadata?.name || session.user.email?.split('@')[0] || 'Admin',
           email: session.user.email || '',
-          role: isSystemAdmin ? 'admin' : 'attendee'
+          role: effectiveRole,
+          slug: profile?.slug,
+          avatarUrl: profile?.avatar_url,
         });
       }
       setMounted(true);
