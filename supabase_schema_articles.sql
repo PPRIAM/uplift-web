@@ -26,13 +26,8 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   avatar_url TEXT,
   social_links JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT chk_articles_scheduled_published_at CHECK (status <> 'scheduled' OR published_at IS NOT NULL)
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
--- Garantit la présence de la contrainte même si la table existait déjà
-ALTER TABLE public.articles DROP CONSTRAINT IF EXISTS chk_articles_scheduled_published_at;
-ALTER TABLE public.articles ADD CONSTRAINT chk_articles_scheduled_published_at CHECK (status <> 'scheduled' OR published_at IS NOT NULL);
 
 CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
 CREATE INDEX IF NOT EXISTS idx_profiles_slug ON public.profiles(slug);
@@ -258,13 +253,8 @@ CREATE TABLE IF NOT EXISTS public.article_comments (
   status TEXT NOT NULL DEFAULT 'visible' CHECK (status IN ('visible', 'hidden', 'deleted')),
   moderated_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT chk_articles_scheduled_published_at CHECK (status <> 'scheduled' OR published_at IS NOT NULL)
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
--- Garantit la présence de la contrainte même si la table existait déjà
-ALTER TABLE public.articles DROP CONSTRAINT IF EXISTS chk_articles_scheduled_published_at;
-ALTER TABLE public.articles ADD CONSTRAINT chk_articles_scheduled_published_at CHECK (status <> 'scheduled' OR published_at IS NOT NULL);
 
 CREATE INDEX IF NOT EXISTS idx_article_comments_article_status ON public.article_comments(article_id, status, created_at ASC);
 
