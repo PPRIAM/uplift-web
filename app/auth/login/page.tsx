@@ -90,12 +90,21 @@ function LoginForm() {
       avatarUrl: profile?.avatar_url,
     });
 
+    // Valide la destination de redirection interne contre les redirections ouvertes
+    const safeRedirect =
+      redirectTo &&
+      redirectTo.startsWith('/') &&
+      !redirectTo.startsWith('//') &&
+      !redirectTo.startsWith('/\\')
+        ? redirectTo
+        : null;
+
     if (effectiveRole === 'admin') {
-      router.push(redirectTo && redirectTo.startsWith('/admin') ? redirectTo : '/admin');
+      router.push(safeRedirect && safeRedirect.startsWith('/admin') ? safeRedirect : '/admin');
     } else if (effectiveRole === 'author') {
-      router.push(redirectTo || '/studio');
+      router.push(safeRedirect || '/studio');
     } else {
-      router.push(redirectTo || '/');
+      router.push(safeRedirect || '/');
     }
     setLoading(false);
   };

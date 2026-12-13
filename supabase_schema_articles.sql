@@ -7,6 +7,7 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = public
 AS $$
 BEGIN
   NEW.updated_at = now();
@@ -25,8 +26,13 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   avatar_url TEXT,
   social_links JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT chk_articles_scheduled_published_at CHECK (status <> 'scheduled' OR published_at IS NOT NULL)
 );
+
+-- Garantit la présence de la contrainte même si la table existait déjà
+ALTER TABLE public.articles DROP CONSTRAINT IF EXISTS chk_articles_scheduled_published_at;
+ALTER TABLE public.articles ADD CONSTRAINT chk_articles_scheduled_published_at CHECK (status <> 'scheduled' OR published_at IS NOT NULL);
 
 CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
 CREATE INDEX IF NOT EXISTS idx_profiles_slug ON public.profiles(slug);
@@ -100,14 +106,19 @@ $$;
 CREATE OR REPLACE FUNCTION public.prevent_profile_role_escalation()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  IF NEW.role IS DISTINCT FROM OLD.role THEN
-    -- Seul le rôle service_role (SQL Editor / Admin SDK) ou un admin vérifié peut modifier le rôle
-    IF coalesce(auth.role(), '') <> 'service_role' AND NOT public.is_admin() THEN
-      RAISE EXCEPTION 'Modification directe du rôle interdite';
+  IF NEW.role IS DISTINCT FROM OLD.role
+     OR NEW.email IS DISTINCT FROM OLD.email
+     OR NEW.id IS DISTINCT FROM OLD.id THEN
+    -- Seul un rôle privilège (SQL Editor / Admin SDK / service_role) ou un admin vérifié peut modifier ces colonnes
+    IF NOT (
+      current_user IN ('postgres', 'supabase_admin', 'service_role')
+      OR coalesce(auth.role(), '') = 'service_role'
+      OR public.is_admin()
+    ) THEN
+      RAISE EXCEPTION 'Modification directe du rôle, de l''email ou de l''identifiant interdite';
     END IF;
   END IF;
   RETURN NEW;
@@ -211,8 +222,13 @@ CREATE TABLE IF NOT EXISTS public.articles (
     setweight(to_tsvector('simple', coalesce(content_text, '')), 'C')
   ) STORED,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT chk_articles_scheduled_published_at CHECK (status <> 'scheduled' OR published_at IS NOT NULL)
 );
+
+-- Garantit la présence de la contrainte même si la table existait déjà
+ALTER TABLE public.articles DROP CONSTRAINT IF EXISTS chk_articles_scheduled_published_at;
+ALTER TABLE public.articles ADD CONSTRAINT chk_articles_scheduled_published_at CHECK (status <> 'scheduled' OR published_at IS NOT NULL);
 
 CREATE INDEX IF NOT EXISTS idx_articles_search_vector ON public.articles USING GIN (search_vector);
 CREATE INDEX IF NOT EXISTS idx_articles_live_lookup ON public.articles(status, published_at DESC);
@@ -242,8 +258,13 @@ CREATE TABLE IF NOT EXISTS public.article_comments (
   status TEXT NOT NULL DEFAULT 'visible' CHECK (status IN ('visible', 'hidden', 'deleted')),
   moderated_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT chk_articles_scheduled_published_at CHECK (status <> 'scheduled' OR published_at IS NOT NULL)
 );
+
+-- Garantit la présence de la contrainte même si la table existait déjà
+ALTER TABLE public.articles DROP CONSTRAINT IF EXISTS chk_articles_scheduled_published_at;
+ALTER TABLE public.articles ADD CONSTRAINT chk_articles_scheduled_published_at CHECK (status <> 'scheduled' OR published_at IS NOT NULL);
 
 CREATE INDEX IF NOT EXISTS idx_article_comments_article_status ON public.article_comments(article_id, status, created_at ASC);
 
@@ -257,6 +278,7 @@ CREATE TRIGGER trg_article_comments_updated_at
 CREATE OR REPLACE FUNCTION public.enforce_comment_max_depth()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = public
 AS $$
 DECLARE
   parent_parent UUID;
@@ -276,7 +298,7 @@ $$;
 
 DROP TRIGGER IF EXISTS trg_enforce_comment_max_depth ON public.article_comments;
 CREATE TRIGGER trg_enforce_comment_max_depth
-  BEFORE INSERT ON public.article_comments
+  BEFORE INSERT OR UPDATE OF parent_id ON public.article_comments
   FOR EACH ROW
   EXECUTE FUNCTION public.enforce_comment_max_depth();
 

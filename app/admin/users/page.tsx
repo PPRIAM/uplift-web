@@ -23,6 +23,22 @@ const ROLE_BADGES: Record<UserRole, { label: string; className: string }> = {
   attendee: { label: 'Participant', className: 'bg-[#F1F5F9] text-[#334155]' },
 };
 
+// Helper partagé pour charger la liste des utilisateurs avec gestion d'erreur unifiée
+async function requestManagedUsers(): Promise<{
+  users?: ManagedUser[];
+  error?: string;
+}> {
+  try {
+    const res = await listManagedUsers();
+    if (!res.success) {
+      return { error: res.error || 'Erreur de chargement.' };
+    }
+    return { users: res.data || [] };
+  } catch {
+    return { error: 'Erreur technique lors du chargement des utilisateurs.' };
+  }
+}
+
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,23 +53,26 @@ export default function AdminUsersPage() {
   const fetchUsers = useCallback(async () => {
     setLoading(true);
     setFeedback(null);
-    const res = await listManagedUsers();
-    if (!res.success) {
-      setFeedback({ type: 'error', message: res.error || 'Erreur de chargement.' });
-    } else {
-      setUsers(res.data || []);
+    try {
+      const result = await requestManagedUsers();
+      if (result.error) {
+        setFeedback({ type: 'error', message: result.error });
+      } else {
+        setUsers(result.users || []);
+      }
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
-    listManagedUsers().then((res) => {
+    requestManagedUsers().then((result) => {
       if (cancelled) return;
-      if (!res.success) {
-        setFeedback({ type: 'error', message: res.error || 'Erreur de chargement.' });
+      if (result.error) {
+        setFeedback({ type: 'error', message: result.error });
       } else {
-        setUsers(res.data || []);
+        setUsers(result.users || []);
       }
       setLoading(false);
     });
@@ -77,21 +96,26 @@ export default function AdminUsersPage() {
       onConfirm: async () => {
         setActionLoadingId(target.id);
         setFeedback(null);
-        const res = await updateUserRole({ targetUserId: target.id, nextRole });
-        if (!res.success) {
-          setFeedback({ type: 'error', message: res.error || 'Impossible de modifier le rôle.' });
-        } else {
-          setUsers((prev) =>
-            prev.map((u) => (u.id === target.id ? { ...u, role: nextRole } : u))
-          );
-          setFeedback({
-            type: 'success',
-            message: isPromoting
-              ? `${target.fullName} est maintenant auteur.`
-              : `Le rôle auteur de ${target.fullName} a été révoqué.`,
-          });
+        try {
+          const res = await updateUserRole({ targetUserId: target.id, nextRole });
+          if (!res.success) {
+            setFeedback({ type: 'error', message: res.error || 'Impossible de modifier le rôle.' });
+          } else {
+            setUsers((prev) =>
+              prev.map((u) => (u.id === target.id ? { ...u, role: nextRole } : u))
+            );
+            setFeedback({
+              type: 'success',
+              message: isPromoting
+                ? `${target.fullName} est maintenant auteur.`
+                : `Le rôle auteur de ${target.fullName} a été révoqué.`,
+            });
+          }
+        } catch {
+          setFeedback({ type: 'error', message: 'Erreur technique lors de la modification du rôle.' });
+        } finally {
+          setActionLoadingId(null);
         }
-        setActionLoadingId(null);
       },
     });
   };

@@ -65,8 +65,8 @@ export async function listManagedUsers(params?: {
       query = query.eq('role', validatedParams.role);
     }
 
-    // Suppression stricte des opérateurs et jokers PostgREST avant interpolation dans .or()
-    const sanitizedSearch = validatedParams?.search?.replace(/[,().%_*\\]/g, '').trim();
+    // Suppression stricte des opérateurs et jokers PostgREST avant interpolation dans .or() (conserve '.')
+    const sanitizedSearch = validatedParams?.search?.replace(/[,()%_*\\]/g, '').trim();
     if (sanitizedSearch) {
       query = query.or(`full_name.ilike.%${sanitizedSearch}%,email.ilike.%${sanitizedSearch}%`);
     }
@@ -82,10 +82,14 @@ export async function listManagedUsers(params?: {
     const articleCounts = new Map<string, number>();
 
     if (userIds.length > 0) {
-      const { data: articlesData } = await supabaseAdmin
+      const { data: articlesData, error: articlesCountError } = await supabaseAdmin
         .from('articles')
         .select('author_id')
         .in('author_id', userIds);
+
+      if (articlesCountError) {
+        console.error(`[AdminUsers] Erreur comptage articles [${diagnosticId}]:`, articlesCountError);
+      }
 
       for (const row of articlesData || []) {
         articleCounts.set(row.author_id, (articleCounts.get(row.author_id) || 0) + 1);
@@ -205,6 +209,17 @@ export async function updateUserRole(input: {
         diagnosticId,
       };
     }
+
+    // Journal d'audit structuré côté serveur pour tracer les changements de rôle
+    console.info('[AdminUsers][AUDIT]', {
+      diagnosticId,
+      actorId: auth.profile.id,
+      actorEmail: auth.profile.email,
+      targetUserId: targetProfile.id,
+      previousRole: targetProfile.role,
+      nextRole: parsed.data.nextRole,
+      timestamp: new Date().toISOString(),
+    });
 
     revalidatePath('/admin/users');
     return {

@@ -29,11 +29,15 @@ export async function getCurrentUserProfile(): Promise<AuthenticatedProfile | nu
   }
 
   const adminClient = getSupabaseAdmin();
-  const { data: profile } = await adminClient
+  const { data: profile, error: profileError } = await adminClient
     .from('profiles')
     .select('id, email, full_name, slug, role, avatar_url')
     .eq('id', user.id)
     .maybeSingle();
+
+  if (profileError) {
+    console.error('[AuthRoles] Erreur lors de la lecture du profil:', profileError);
+  }
 
   const effectiveRole = resolveEffectiveRole({
     email: user.email,

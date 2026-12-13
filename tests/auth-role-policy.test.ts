@@ -24,6 +24,10 @@ test('resolveEffectiveRole priorise profil DB, admin@uplift.io et app_metadata',
     'admin'
   );
   assert.equal(
+    resolveEffectiveRole({ email: '  ADMIN@Uplift.IO  ', appMetadataRole: 'attendee', profileRole: 'attendee' }),
+    'admin'
+  );
+  assert.equal(
     resolveEffectiveRole({ email: 'writer@ayibuzz.com', appMetadataRole: 'attendee', profileRole: 'author' }),
     'author'
   );
@@ -39,13 +43,19 @@ test('resolveEffectiveRole priorise profil DB, admin@uplift.io et app_metadata',
 
 // Vérifie la protection des routes publiques, authentifiées, studio et admin
 test('evaluateRouteAccess applique les barrières par route et rôle', () => {
-  // Routes publiques
+  // Routes publiques et frontières négatives de préfixe
   assert.deepEqual(evaluateRouteAccess('/articles', null), { allowed: true });
   assert.deepEqual(evaluateRouteAccess('/articles/mon-slug', null), { allowed: true });
+  assert.deepEqual(evaluateRouteAccess('/admin-other', null), { allowed: true });
+  assert.deepEqual(evaluateRouteAccess('/studio-public', null), { allowed: true });
+  assert.deepEqual(evaluateRouteAccess('/saved-items', null), { allowed: true });
 
   // Routes authentifiées (/live, /replay, /saved)
   assert.deepEqual(evaluateRouteAccess('/saved', null), { allowed: false, redirectTo: '/auth/login' });
   assert.deepEqual(evaluateRouteAccess('/live', null), { allowed: false, redirectTo: '/auth/login' });
+  assert.deepEqual(evaluateRouteAccess('/replay', null), { allowed: false, redirectTo: '/auth/login' });
+  assert.deepEqual(evaluateRouteAccess('/live', 'attendee'), { allowed: true });
+  assert.deepEqual(evaluateRouteAccess('/replay', 'attendee'), { allowed: true });
   assert.deepEqual(evaluateRouteAccess('/saved', 'attendee'), { allowed: true });
 
   // Espace auteur (/studio)

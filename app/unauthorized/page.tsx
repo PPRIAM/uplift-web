@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ShieldX, Ticket, ArrowRight, PenSquare } from 'lucide-react';
+import { ShieldX, Ticket, ArrowRight, PenSquare, Home } from 'lucide-react';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
@@ -72,13 +72,21 @@ export default async function UnauthorizedPage({
             href={copy.ctaHref}
             className="btn-primary no-underline text-sm md:text-base py-3.5 px-8 inline-flex items-center gap-sm"
           >
-            {reason === 'studio' ? <PenSquare size={18} /> : <Ticket size={18} />} {copy.ctaLabel}{' '}
-            <ArrowRight size={16} />
+            {reason === 'studio' ? (
+              <PenSquare size={18} />
+            ) : reason === 'admin' ? (
+              <Home size={18} />
+            ) : (
+              <Ticket size={18} />
+            )}{' '}
+            {copy.ctaLabel} <ArrowRight size={16} />
           </Link>
 
-          <Link href="/" className="btn-ghost no-underline text-xs md:text-sm text-[var(--text-muted)]">
-            Retour à l&apos;accueil
-          </Link>
+          {copy.ctaHref !== '/' && (
+            <Link href="/" className="btn-ghost no-underline text-xs md:text-sm text-[var(--text-muted)]">
+              Retour à l&apos;accueil
+            </Link>
+          )}
         </div>
 
         <div className="mt-lg p-4 bg-[rgba(14,26,212,0.04)] rounded-xl border border-[var(--border-subtle)]">

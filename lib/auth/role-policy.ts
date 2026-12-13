@@ -26,7 +26,7 @@ export function resolveEffectiveRole(input: {
   appMetadataRole?: unknown;
   profileRole?: unknown;
 }): UserRole {
-  if (input.email?.toLowerCase() === 'admin@uplift.io') {
+  if (input.email?.trim().toLowerCase() === 'admin@uplift.io') {
     return 'admin';
   }
   if (isValidRole(input.profileRole)) {

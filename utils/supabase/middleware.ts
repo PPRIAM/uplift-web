@@ -8,6 +8,17 @@ const supabaseKey =
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 /**
+ * Construit une réponse de redirection en préservant les cookies rafraîchis par Supabase.
+ */
+function redirectWithCookies(targetUrl: URL, supabaseResponse: NextResponse): NextResponse {
+  const redirectResponse = NextResponse.redirect(targetUrl);
+  supabaseResponse.cookies.getAll().forEach((cookie) => {
+    redirectResponse.cookies.set(cookie);
+  });
+  return redirectResponse;
+}
+
+/**
  * Initialise le client Supabase Server dans le contexte du Middleware Next.js.
  * Rafraîchit le cookie de session JWT et applique les barrières RBAC sur
  * /live, /replay, /saved, /studio/* et /admin/*.
@@ -77,15 +88,15 @@ export const createClient = async (request: NextRequest) => {
     if (!decision.allowed) {
       if (decision.redirectTo === '/auth/login') {
         const loginUrl = new URL('/auth/login', request.url);
-        loginUrl.searchParams.set('redirect', pathname);
-        return NextResponse.redirect(loginUrl);
+        loginUrl.searchParams.set('redirect', `${pathname}${request.nextUrl.search}`);
+        return redirectWithCookies(loginUrl, supabaseResponse);
       }
 
       const unauthorizedUrl = new URL('/unauthorized', request.url);
       if (decision.reason) {
         unauthorizedUrl.searchParams.set('reason', decision.reason);
       }
-      return NextResponse.redirect(unauthorizedUrl);
+      return redirectWithCookies(unauthorizedUrl, supabaseResponse);
     }
   } catch (err) {
     // En cas d'échec réseau Supabase sur une route protégée sensible, bloque l'accès par défaut
@@ -97,8 +108,8 @@ export const createClient = async (request: NextRequest) => {
       pathname.startsWith('/studio/')
     ) {
       const loginUrl = new URL('/auth/login', request.url);
-      loginUrl.searchParams.set('redirect', pathname);
-      return NextResponse.redirect(loginUrl);
+      loginUrl.searchParams.set('redirect', `${pathname}${request.nextUrl.search}`);
+      return redirectWithCookies(loginUrl, supabaseResponse);
     }
     console.error('Supabase Middleware Error:', err);
   }
