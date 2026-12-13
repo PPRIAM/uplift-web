@@ -97,4 +97,153 @@ model Sponsor {
   @@map("sponsors")
 }
 
+// Profil utilisateur RBAC (1:1 avec auth.users)
+model Profile {
+  id          String   @id @db.Uuid
+  email       String
+  fullName    String   @map("full_name")
+  slug        String   @unique
+  role        String   @default("attendee")
+  bio         String   @default("")
+  avatarUrl   String?  @map("avatar_url")
+  socialLinks Json     @default("{}") @map("social_links")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @default(now()) @map("updated_at")
+
+  articles          Article[]         @relation("ArticleAuthor")
+  reviewedArticles  Article[]         @relation("ArticleReviewer")
+  comments          ArticleComment[]  @relation("CommentAuthor")
+  moderatedComments ArticleComment[]  @relation("CommentModerator")
+  likes             ArticleLike[]
+  bookmarks         ArticleBookmark[]
+
+  @@map("profiles")
+}
+
+// Catégorie éditoriale d'articles
+model ArticleCategory {
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String    @unique
+  description String?
+  color       String    @default("#0E1AD4")
+  sortOrder   Int       @default(0) @map("sort_order")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  articles    Article[]
+
+  @@map("article_categories")
+}
+
+// Mot-clé réutilisable pour les articles
+model ArticleTag {
+  id        String          @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String          @unique
+  createdAt DateTime        @default(now()) @map("created_at")
+
+  articles  ArticleTagMap[]
+
+  @@map("article_tags")
+}
+
+// Article éditorial Ayibuzz Media
+model Article {
+  id                 String    @id @default(uuid()) @db.Uuid
+  authorId           String    @map("author_id") @db.Uuid
+  categoryId         String?   @map("category_id") @db.Uuid
+  title              String
+  slug               String    @unique
+  excerpt            String    @default("")
+  coverImageUrl      String?   @map("cover_image_url")
+  coverImageAlt      String?   @map("cover_image_alt")
+  contentJson        Json      @default("{\"type\":\"doc\",\"content\":[]}") @map("content_json")
+  contentHtml        String    @default("") @map("content_html")
+  contentText        String    @default("") @map("content_text")
+  language           String    @default("fr")
+  readingTimeMinutes Int       @default(1) @map("reading_time_minutes")
+  status             String    @default("draft")
+  rejectionReason    String?   @map("rejection_reason")
+  reviewedBy         String?   @map("reviewed_by") @db.Uuid
+  reviewedAt         DateTime? @map("reviewed_at")
+  isFeatured         Boolean   @default(false) @map("is_featured")
+  publishedAt        DateTime? @map("published_at")
+  seoTitle           String?   @map("seo_title")
+  seoDescription     String?   @map("seo_description")
+  viewCount          Int       @default(0) @map("view_count")
+  likesCount         Int       @default(0) @map("likes_count")
+  commentsCount      Int       @default(0) @map("comments_count")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @default(now()) @map("updated_at")
+
+  author    Profile           @relation("ArticleAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  reviewer  Profile?          @relation("ArticleReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  category  ArticleCategory?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  tags      ArticleTagMap[]
+  comments  ArticleComment[]
+  likes     ArticleLike[]
+  bookmarks ArticleBookmark[]
+
+  @@map("articles")
+}
+
+// Table de jointure Article <-> Tag
+model ArticleTagMap {
+  articleId String @map("article_id") @db.Uuid
+  tagId     String @map("tag_id") @db.Uuid
+
+  article Article    @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  tag     ArticleTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([articleId, tagId])
+  @@map("article_tag_map")
+}
+
+// Commentaire lecteur (imbrication à 1 niveau maximum)
+model ArticleComment {
+  id          String   @id @default(uuid()) @db.Uuid
+  articleId   String   @map("article_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  parentId    String?  @map("parent_id") @db.Uuid
+  body        String
+  status      String   @default("visible")
+  moderatedBy String?  @map("moderated_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @default(now()) @map("updated_at")
+
+  article   Article          @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  user      Profile          @relation("CommentAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  moderator Profile?         @relation("CommentModerator", fields: [moderatedBy], references: [id], onDelete: SetNull)
+  parent    ArticleComment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   ArticleComment[] @relation("CommentReplies")
+
+  @@map("article_comments")
+}
+
+// Mention J'aime sur un article
+model ArticleLike {
+  articleId String   @map("article_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  user    Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([articleId, userId])
+  @@map("article_likes")
+}
+
+// Favori / article sauvegardé par un lecteur
+model ArticleBookmark {
+  articleId String   @map("article_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  user    Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([articleId, userId])
+  @@map("article_bookmarks")
+}
+
 
