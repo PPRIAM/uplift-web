@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { verifyAdmin } from '@/lib/auth/roles';
-import { canManageTargetRole, type UserRole } from '@/lib/auth/role-policy';
+import { canManageTargetRole, isValidRole, type UserRole } from '@/lib/auth/role-policy';
 import { getSupabaseAdmin } from '@/utils/supabase/admin';
 
 export interface ManagedUser {
@@ -16,6 +16,13 @@ export interface ManagedUser {
   createdAt: string;
   articlesCount: number;
 }
+
+const ListUsersParamsSchema = z
+  .object({
+    search: z.string().trim().max(120, 'La recherche ne peut pas dépasser 120 caractères.').optional(),
+    role: z.enum(['all', 'attendee', 'author', 'admin']).optional(),
+  })
+  .optional();
 
 const UpdateRoleSchema = z.object({
   targetUserId: z.string().uuid('Identifiant utilisateur invalide.'),
@@ -37,6 +44,16 @@ export async function listManagedUsers(params?: {
       return { success: false, error: auth.error, diagnosticId };
     }
 
+    const parsedParams = ListUsersParamsSchema.safeParse(params);
+    if (!parsedParams.success) {
+      return {
+        success: false,
+        error: parsedParams.error.issues.map((i) => i.message).join(', ') || 'Paramètres de recherche invalides.',
+        diagnosticId,
+      };
+    }
+
+    const validatedParams = parsedParams.data;
     const supabaseAdmin = getSupabaseAdmin();
     let query = supabaseAdmin
       .from('profiles')
@@ -44,14 +61,14 @@ export async function listManagedUsers(params?: {
       .order('created_at', { ascending: false })
       .limit(200);
 
-    if (params?.role && params.role !== 'all') {
-      query = query.eq('role', params.role);
+    if (validatedParams?.role && validatedParams.role !== 'all') {
+      query = query.eq('role', validatedParams.role);
     }
 
-    const trimmedSearch = params?.search?.trim();
-    if (trimmedSearch) {
-      const escaped = trimmedSearch.replace(/[%_]/g, '');
-      query = query.or(`full_name.ilike.%${escaped}%,email.ilike.%${escaped}%`);
+    // Suppression stricte des opérateurs et jokers PostgREST avant interpolation dans .or()
+    const sanitizedSearch = validatedParams?.search?.replace(/[,().%_*\\]/g, '').trim();
+    if (sanitizedSearch) {
+      query = query.or(`full_name.ilike.%${sanitizedSearch}%,email.ilike.%${sanitizedSearch}%`);
     }
 
     const { data: profiles, error: profilesError } = await query;
@@ -77,11 +94,11 @@ export async function listManagedUsers(params?: {
 
     const mapped: ManagedUser[] = (profiles || []).map((p) => ({
       id: p.id,
-      email: p.email,
-      fullName: p.full_name,
-      slug: p.slug,
-      role: p.role as UserRole,
-      avatarUrl: p.avatar_url,
+      email: p.email || '',
+      fullName: p.full_name || p.email || 'Utilisateur',
+      slug: p.slug || '',
+      role: isValidRole(p.role) ? p.role : 'attendee',
+      avatarUrl: p.avatar_url ?? null,
       createdAt: p.created_at,
       articlesCount: articleCounts.get(p.id) || 0,
     }));
@@ -128,11 +145,15 @@ export async function updateUserRole(input: {
       return { success: false, error: 'Utilisateur introuvable.', diagnosticId };
     }
 
+    const targetCurrentRole: UserRole = isValidRole(targetProfile.role)
+      ? targetProfile.role
+      : 'attendee';
+
     const guard = canManageTargetRole({
       actorId: auth.profile.id,
       actorRole: auth.profile.role,
       targetId: targetProfile.id,
-      targetCurrentRole: targetProfile.role as UserRole,
+      targetCurrentRole,
       nextRole: parsed.data.nextRole,
     });
 
@@ -140,7 +161,17 @@ export async function updateUserRole(input: {
       return { success: false, error: guard.error, diagnosticId };
     }
 
-    // 1. Mise à jour de la table public.profiles
+    // 1. Vérification préalable de l'utilisateur dans auth.users avant toute mutation
+    const { data: authUserResult, error: getAuthError } = await supabaseAdmin.auth.admin.getUserById(
+      targetProfile.id
+    );
+
+    if (getAuthError || !authUserResult?.user) {
+      console.error(`[AdminUsers] Utilisateur introuvable dans Auth [${diagnosticId}]:`, getAuthError);
+      return { success: false, error: 'Utilisateur introuvable dans Auth.', diagnosticId };
+    }
+
+    // 2. Mise à jour de la table public.profiles
     const { error: updateProfileError } = await supabaseAdmin
       .from('profiles')
       .update({ role: parsed.data.nextRole })
@@ -151,25 +182,28 @@ export async function updateUserRole(input: {
       return { success: false, error: 'Erreur lors de la mise à jour du profil.', diagnosticId };
     }
 
-    // 2. Synchronisation avec app_metadata dans auth.users pour le middleware
-    const { data: authUserResult, error: getAuthError } = await supabaseAdmin.auth.admin.getUserById(
-      targetProfile.id
-    );
+    // 3. Synchronisation avec app_metadata dans auth.users et rollback en cas d'échec
+    const currentAppMeta = authUserResult.user.app_metadata || {};
+    const { error: updateAuthError } = await supabaseAdmin.auth.admin.updateUserById(targetProfile.id, {
+      app_metadata: { ...currentAppMeta, role: parsed.data.nextRole },
+    });
 
-    if (!getAuthError && authUserResult?.user) {
-      const currentAppMeta = authUserResult.user.app_metadata || {};
-      const { error: updateAuthError } = await supabaseAdmin.auth.admin.updateUserById(targetProfile.id, {
-        app_metadata: { ...currentAppMeta, role: parsed.data.nextRole },
-      });
+    if (updateAuthError) {
+      console.error(`[AdminUsers] Erreur sync app_metadata [${diagnosticId}]:`, updateAuthError);
+      const { error: rollbackError } = await supabaseAdmin
+        .from('profiles')
+        .update({ role: targetProfile.role })
+        .eq('id', targetProfile.id);
 
-      if (updateAuthError) {
-        console.error(`[AdminUsers] Erreur sync app_metadata [${diagnosticId}]:`, updateAuthError);
-        return {
-          success: false,
-          error: 'Profil mis à jour, mais échec de synchronisation du jeton de session.',
-          diagnosticId,
-        };
+      if (rollbackError) {
+        console.error(`[AdminUsers] Échec du rollback profile [${diagnosticId}]:`, rollbackError);
       }
+
+      return {
+        success: false,
+        error: 'Échec de synchronisation du jeton de session ; modification du profil annulée.',
+        diagnosticId,
+      };
     }
 
     revalidatePath('/admin/users');

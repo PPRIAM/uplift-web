@@ -36,6 +36,7 @@ export default function AdminUsersPage() {
   // Charge les utilisateurs depuis la Server Action admin
   const fetchUsers = useCallback(async () => {
     setLoading(true);
+    setFeedback(null);
     const res = await listManagedUsers();
     if (!res.success) {
       setFeedback({ type: 'error', message: res.error || 'Erreur de chargement.' });
@@ -248,14 +249,14 @@ export default function AdminUsersPage() {
                 </tr>
               ) : (
                 filteredUsers.map((u) => {
-                  const badge = ROLE_BADGES[u.role];
+                  const badge = ROLE_BADGES[u.role] ?? ROLE_BADGES.attendee;
                   const isBusy = actionLoadingId === u.id;
                   return (
                     <tr key={u.id} className="hover:bg-slate-50 transition-colors">
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
                           <div className="w-9 h-9 rounded-lg border-2 border-black bg-[#E0E7FF] text-[#0E1AD4] font-mono font-bold flex items-center justify-center flex-shrink-0">
-                            {u.fullName[0]?.toUpperCase() || 'U'}
+                            {(u.fullName || u.email || 'U')[0]?.toUpperCase()}
                           </div>
                           <div className="min-w-0">
                             <p className="font-bold text-black truncate">{u.fullName}</p>
