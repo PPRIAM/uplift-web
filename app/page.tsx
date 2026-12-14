@@ -1,6 +1,8 @@
 import { Metadata } from 'next';
 import { createPublicClient } from '@/utils/supabase/public';
 import HomePageClient from '@/components/HomePageClient';
+import FeaturedArticlesSection from '@/components/home/FeaturedArticlesSection';
+import { getFeaturedArticlesForHome } from '@/lib/articles/queries';
 
 export const dynamic = 'force-dynamic';
 
@@ -185,15 +187,21 @@ export default async function HomePage() {
     .select('*', { count: 'exact', head: true })
     .eq('published', true);
 
+  // Récupération des articles mis à la une pour le bloc éditorial de l'accueil
+  const featuredArticles = await getFeaturedArticlesForHome(3);
+
   return (
-    <HomePageClient
-      upcomingEvents={upcomingEvents}
-      featuredSpeakers={featuredSpeakers}
-      totalEvents={totalEvents}
-      totalSpeakers={totalSpeakers}
-      featuredEvent={featuredEvent}
-      eventSessions={eventSessions}
-      eventSpeakers={eventSpeakers}
-    />
+    <>
+      <HomePageClient
+        upcomingEvents={upcomingEvents}
+        featuredSpeakers={featuredSpeakers}
+        totalEvents={totalEvents}
+        totalSpeakers={totalSpeakers}
+        featuredEvent={featuredEvent}
+        eventSessions={eventSessions}
+        eventSpeakers={eventSpeakers}
+      />
+      <FeaturedArticlesSection articles={featuredArticles} />
+    </>
   );
 }

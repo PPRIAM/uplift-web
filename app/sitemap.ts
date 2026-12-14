@@ -1,14 +1,19 @@
 import { MetadataRoute } from 'next';
 import { createPublicClient } from '@/utils/supabase/public';
+import { listSitemapArticlesAndAuthors } from '@/lib/articles/queries';
 
+/**
+ * Génère le sitemap XML incluant les pages statiques, événements, articles publiés et auteurs actifs.
+ */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = 'https://ayibuzz-media.com';
 
-  // Static routes
-  const routes = [
+  // Routes statiques principales
+  const routes: MetadataRoute.Sitemap = [
     '',
     '/events',
     '/speakers',
+    '/articles',
     '/about',
     '/auth/login',
     '/auth/register',
@@ -20,24 +25,36 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }));
 
   try {
-    // Dynamic event routes
     const supabase = createPublicClient();
-    const { data: events } = await supabase
-      .from('events')
-      .select('id, updated_at')
-      .eq('published', true);
+    const [{ data: events }, { articles, authors }] = await Promise.all([
+      supabase.from('events').select('id, updated_at').eq('published', true),
+      listSitemapArticlesAndAuthors(),
+    ]);
 
-    if (events) {
-      const eventRoutes = events.map((event) => ({
-        url: `${baseUrl}/events/${event.id}`,
-        lastModified: event.updated_at ? new Date(event.updated_at) : new Date(),
-        changeFrequency: 'weekly' as const,
-        priority: 0.6,
-      }));
-      return [...routes, ...eventRoutes];
-    }
+    const eventRoutes: MetadataRoute.Sitemap = (events || []).map((event) => ({
+      url: `${baseUrl}/events/${event.id}`,
+      lastModified: event.updated_at ? new Date(event.updated_at) : new Date(),
+      changeFrequency: 'weekly' as const,
+      priority: 0.6,
+    }));
+
+    const articleRoutes: MetadataRoute.Sitemap = articles.map((article) => ({
+      url: `${baseUrl}/articles/${article.slug}`,
+      lastModified: article.lastModified,
+      changeFrequency: 'weekly' as const,
+      priority: 0.7,
+    }));
+
+    const authorRoutes: MetadataRoute.Sitemap = authors.map((author) => ({
+      url: `${baseUrl}/authors/${author.slug}`,
+      lastModified: author.lastModified,
+      changeFrequency: 'weekly' as const,
+      priority: 0.5,
+    }));
+
+    return [...routes, ...eventRoutes, ...articleRoutes, ...authorRoutes];
   } catch (error) {
-    console.error('Error generating sitemap:', error);
+    console.error('Erreur génération sitemap:', error);
   }
 
   return routes;

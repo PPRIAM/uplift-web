@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/authStore';
 import { useState, useEffect } from 'react';
 import { createClient } from '@/utils/supabase/client';
-import { ChevronDown, LogOut, User, LayoutDashboard, Menu, X } from 'lucide-react';
+import { ChevronDown, LogOut, User, LayoutDashboard, Menu, X, PenSquare } from 'lucide-react';
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -45,6 +45,7 @@ export default function Navbar() {
     { href: '/', label: 'Accueil' },
     { href: '/events', label: 'Événements' },
     { href: '/speakers', label: 'Intervenants' },
+    { href: '/articles', label: 'Articles' },
     ...(hasLiveEvent ? [{ href: '/live', label: '🔴 En direct' }] : []),
   ];
 
@@ -81,7 +82,10 @@ export default function Navbar() {
             {/* Liens de navigation pour ordinateurs */}
             <div className="hide-mobile flex items-center gap-1 font-body">
               {navLinks.map((link) => {
-                const isActive = pathname === link.href;
+                const isActive =
+                  link.href === '/'
+                    ? pathname === '/'
+                    : pathname === link.href || pathname.startsWith(link.href + '/');
                 const isLive = link.href === '/live';
                 return (
                   <Link
@@ -133,6 +137,15 @@ export default function Navbar() {
                           className="flex items-center gap-2.5 px-3 py-2.5 rounded-[6px] text-sm font-semibold text-[#0E1AD4] hover:bg-[#0E1AD4]/5 no-underline transition-colors"
                         >
                           <LayoutDashboard size={15} /> Dashboard
+                        </Link>
+                      )}
+                      {(user.role === 'author' || user.role === 'admin') && (
+                        <Link
+                          href="/studio"
+                          onClick={() => setDropdownOpen(false)}
+                          className="flex items-center gap-2.5 px-3 py-2.5 rounded-[6px] text-sm font-semibold text-[#0E1AD4] hover:bg-[#0E1AD4]/5 no-underline transition-colors"
+                        >
+                          <PenSquare size={15} /> Mon Studio
                         </Link>
                       )}
                       <Link
@@ -188,7 +201,10 @@ export default function Navbar() {
         <div className="fixed inset-0 z-40 bg-[#F8FAFC] pt-[72px] flex flex-col animate-fade-in">
           <div className="flex flex-col px-6 py-8 gap-2 font-body">
             {navLinks.map((link) => {
-              const isActive = pathname === link.href;
+              const isActive =
+                link.href === '/'
+                  ? pathname === '/'
+                  : pathname === link.href || pathname.startsWith(link.href + '/');
               const isLive = link.href === '/live';
               return (
                 <Link
@@ -227,6 +243,15 @@ export default function Navbar() {
                     className="flex items-center gap-2.5 px-4 py-3 rounded-[12px] text-base font-semibold text-[#0E1AD4] no-underline hover:bg-[#0E1AD4]/5"
                   >
                     <LayoutDashboard size={18} /> Dashboard
+                  </Link>
+                )}
+                {(user.role === 'author' || user.role === 'admin') && (
+                  <Link
+                    href="/studio"
+                    onClick={() => setMenuOpen(false)}
+                    className="flex items-center gap-2.5 px-4 py-3 rounded-[12px] text-base font-semibold text-[#0E1AD4] no-underline hover:bg-[#0E1AD4]/5"
+                  >
+                    <PenSquare size={18} /> Mon Studio
                   </Link>
                 )}
                 <Link
