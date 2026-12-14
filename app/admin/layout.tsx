@@ -9,7 +9,7 @@ import { useAdminLayoutStore } from '@/store/adminLayoutStore';
 import {
   LayoutDashboard, Calendar, Users, Ticket, ClipboardList,
   LogOut, Menu, X, ChevronRight, ChevronLeft, List, Mail,
-  Search, Megaphone, FileText, Scan, RefreshCw, Heart, UserCog
+  Search, Megaphone, FileText, Scan, RefreshCw, Heart, Newspaper, UserCog
 } from 'lucide-react';
 import { resolveEffectiveRole } from '@/lib/auth/role-policy';
 
@@ -23,6 +23,7 @@ const gestionItems = [
   { href: '/admin/speaker-applications', label: 'Candidatures', icon: FileText },
   { href: '/admin/tickets', label: 'Billets', icon: Ticket },
   { href: '/admin/sponsors', label: 'Sponsors', icon: Heart },
+  { href: '/admin/articles', label: 'Articles', icon: Newspaper },
   { href: '/admin/users', label: 'Utilisateurs', icon: UserCog },
 ];
 
