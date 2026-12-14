@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import { ArrowLeft, ChevronLeft, ChevronRight, FileText, Globe } from 'lucide-react';
 import ArticleCard from '@/components/articles/ArticleCard';
 import { getPublicAuthorWithArticles } from '@/lib/articles/queries';
-import { isSafeHttpUrl } from '@/lib/articles/content';
+import { isSafeHttpUrl } from '@/lib/articles/utils';
 
 export const dynamic = 'force-dynamic';
 

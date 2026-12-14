@@ -3,7 +3,7 @@
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 import { verifyAdmin, verifyAuthorOrAdmin } from '@/lib/auth/roles';
-import { normalizeSlug } from '@/lib/articles/content';
+import { normalizeSlug } from '@/lib/articles/utils';
 import { getSupabaseAdmin } from '@/utils/supabase/admin';
 
 export interface ArticleCategoryItem {

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Clock, ArrowUpRight, Sparkles } from 'lucide-react';
 import type { PublicArticleCard } from '@/lib/articles/queries';
 import { formatArticleDateFr } from '@/lib/articles/public-filters';
-import { isSafeHttpUrl } from '@/lib/articles/content';
+import { isSafeHttpUrl } from '@/lib/articles/utils';
 
 interface ArticleCardProps {
   article: PublicArticleCard;

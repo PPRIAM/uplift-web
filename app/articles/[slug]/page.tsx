@@ -15,7 +15,7 @@ import {
   formatArticleDateFr,
   safeJsonLdStringify,
 } from '@/lib/articles/public-filters';
-import { isSafeHttpUrl } from '@/lib/articles/content';
+import { isSafeHttpUrl } from '@/lib/articles/utils';
 
 export const dynamic = 'force-dynamic';
 

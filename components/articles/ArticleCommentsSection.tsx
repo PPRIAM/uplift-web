@@ -12,7 +12,7 @@ import {
   type ArticleCommentItem,
 } from '@/lib/articles/comments';
 import { formatArticleDateFr } from '@/lib/articles/public-filters';
-import { isSafeHttpUrl } from '@/lib/articles/content';
+import { isSafeHttpUrl } from '@/lib/articles/utils';
 
 interface ArticleCommentsSectionProps {
   articleId: string;

@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { generateHTML } from '@tiptap/html/server';
 import sanitizeHtml from 'sanitize-html';
 import { buildBaseArticleExtensions } from './tiptap-extensions.ts';
+import { isSafeHttpUrl, httpUrlSchema, normalizeSlug } from './utils.ts';
+
+export { isSafeHttpUrl, httpUrlSchema, normalizeSlug };
 
 // Schéma Zod validant la structure racine d'un document ProseMirror Tiptap
 export const TiptapDocSchema = z
@@ -12,21 +15,6 @@ export const TiptapDocSchema = z
   .passthrough();
 
 export type TiptapDoc = z.infer<typeof TiptapDocSchema>;
-
-/**
- * Vérifie qu'une URL est bien formée et utilise exclusivement le protocole HTTP ou HTTPS.
- */
-export function isSafeHttpUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
-// Schéma Zod réutilisable validant une URL HTTP ou HTTPS sûre
-export const httpUrlSchema = z.string().trim().refine(isSafeHttpUrl, 'URL HTTP ou HTTPS invalide.');
 
 // Liste stricte des balises HTML autorisées dans le contenu rendu d'un article
 const ALLOWED_TAGS = [
@@ -61,20 +49,6 @@ const ALLOWED_IFRAME_HOSTNAMES = [
   'www.youtube-nocookie.com',
   'youtube-nocookie.com',
 ];
-
-/**
- * Normalise une chaîne en slug URL propre (minuscules, sans accents, tirets uniquement).
- */
-export function normalizeSlug(raw: string): string {
-  return raw
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 120)
-    .replace(/-+$/, '');
-}
 
 /**
  * Assainit le HTML généré pour bloquer toute injection XSS, schéma javascript: ou iframe tiers.

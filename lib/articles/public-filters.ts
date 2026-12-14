@@ -1,5 +1,5 @@
 import { ARTICLE_LANGUAGES, type ArticleLanguage, type ArticleStatus } from './workflow.ts';
-import { isSafeHttpUrl, normalizeSlug } from './content.ts';
+import { isSafeHttpUrl, normalizeSlug } from './utils.ts';
 
 export interface PublicArticleFilterParams {
   q: string;
