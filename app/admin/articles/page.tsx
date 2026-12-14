@@ -19,7 +19,9 @@ import {
   X,
   RotateCcw,
   Loader2,
+  MessageSquare,
 } from 'lucide-react';
+import AdminCommentsModerationTab from '@/components/admin/AdminCommentsModerationTab';
 import {
   getAdminArticlePreview,
   listAdminArticles,
@@ -63,7 +65,7 @@ async function fetchEditorialData() {
  * mettre à la une les articles et gérer les catégories et mots-clés.
  */
 export default function AdminArticlesPage() {
-  const [activeTab, setActiveTab] = useState<'articles' | 'taxonomy'>('articles');
+  const [activeTab, setActiveTab] = useState<'articles' | 'taxonomy' | 'comments'>('articles');
   const [articles, setArticles] = useState<AdminArticleItem[]>([]);
   const [categories, setCategories] = useState<ArticleCategoryItem[]>([]);
   const [tags, setTags] = useState<ArticleTagItem[]>([]);
@@ -439,6 +441,18 @@ export default function AdminArticlesPage() {
         >
           Catégories & Tags
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('comments')}
+          className={`px-4 py-2 border-2 border-black rounded-lg font-bold text-xs flex items-center gap-2 cursor-pointer ${
+            activeTab === 'comments'
+              ? 'bg-[#0E1AD4] text-white'
+              : 'bg-white text-black shadow-[3px_3px_0px_0px_#000000]'
+          }`}
+        >
+          <MessageSquare size={14} /> Modération des commentaires
+        </button>
       </div>
 
       {feedback && (
@@ -660,7 +674,7 @@ export default function AdminArticlesPage() {
             </table>
           </div>
         </div>
-      ) : (
+      ) : activeTab === 'taxonomy' ? (
         <div className="grid md:grid-cols-2 gap-6">
           {/* Gestion des catégories */}
           <div className="bg-white border-4 border-black rounded-2xl p-5 shadow-[6px_6px_0px_0px_#000000] flex flex-col gap-4">
@@ -812,6 +826,8 @@ export default function AdminArticlesPage() {
             </div>
           </div>
         </div>
+      ) : (
+        <AdminCommentsModerationTab onFeedback={setFeedback} />
       )}
 
       {/* Modale d'aperçu d'article */}
