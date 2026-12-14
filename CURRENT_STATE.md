@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-14  
 **Active Initiative:** Article Publishing System (`uplift-web`)  
 **Current Branch:** `feat/article-publishing-system`  
-**Current Phase:** Milestone 2 Complete & Verified — Ready for Milestone 3 Planning
+**Current Phase:** Milestone 3 Complete & Verified — Ready for Milestone 4 Planning
 
 ---
 
@@ -29,4 +29,11 @@
   - Targeted `npx eslint` on all 17 Milestone 2 files: exited `0` (`0` errors, `4` `@next/next/no-img-element` warnings in `app/admin/articles/page.tsx`, `app/studio/profile/page.tsx`, and `components/studio/ArticleEditorForm.tsx`).
   - `npm run build`: exited `1` in this offline environment solely because `next/font` failed to fetch Google Fonts `Outfit` (`https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap`) in `app/layout.tsx`.
   - Dependency note: `package.json` and `package-lock.json` remain unstaged in the working tree with Tiptap v3 (`^3.35.2`) and `sanitize-html` (`^2.18.2`, `@types/sanitize-html` `^2.16.2`) alongside pre-existing LaunchDarkly dependencies.
-- **Next Gate:** **Milestone 3 (Public Reader Experience, Homepage Spotlight & SEO)** planning (`writing-plans`).
+- **Milestone 3 Plan:** [2026-12-13-milestone-3-public-reader-seo.md](./docs/superpowers/plans/2026-12-13-milestone-3-public-reader-seo.md).
+- **Milestone 3 Status:** Complete & Verified on branch `feat/article-publishing-system` (code commit `6c92905`).
+  - Unit tests (`node --experimental-strip-types --test tests/auth-role-policy.test.ts tests/articles-content-workflow.test.ts tests/articles-public-filters.test.ts`): `17/17` pass (`5` public-filters + `8` content/workflow + `4` auth/RBAC).
+  - `npx next typegen`: exited `0`.
+  - `npx tsc --noEmit`: exited `0`.
+  - Targeted `npx eslint` across all 11 new Milestone 3 files: exited `0` (`0` errors, `8` `@next/next/no-img-element` warnings); `app/page.tsx` retains `2` pre-existing `no-explicit-any` errors on untouched lines `165-166`.
+  - `npm run build`: exited `1` offline solely on Google Font `Outfit` (`app/layout.tsx`).
+- **Next Gate:** **Milestone 4 (Reader Engagement & Comment Moderation)** planning (`writing-plans`).

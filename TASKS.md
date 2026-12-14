@@ -1,6 +1,6 @@
 # TASKS — Article Publishing System
 
-**Status:** Milestone 2 Complete & Verified — Ready for Milestone 3 Planning  
+**Status:** Milestone 3 Complete & Verified — Ready for Milestone 4 Planning  
 **Spec:** [2026-12-13-article-publishing-system-design.md](./docs/superpowers/specs/2026-12-13-article-publishing-system-design.md)
 
 ---
@@ -29,14 +29,14 @@
 - [x] Verify Milestone 2 (`tsc`, `lint`, `build`, unit tests) — `12/12` unit tests, `next typegen`, `tsc --noEmit`, targeted `eslint` pass; `npm run build` blocked offline on Google Fonts `Outfit`
 
 ## Milestone 3 — Public Reader Experience, Homepage Spotlight & SEO
-- [ ] Build public query helpers in `lib/articles/queries.ts` using live predicate
-- [ ] Build `/articles` (featured lead card, category/tag/language filters, full-text search, pagination)
-- [ ] Build `/articles/[slug]` (reading view, author bio card, related articles, share actions, OpenGraph, `schema.org/Article` JSON-LD)
-- [ ] Build `/authors/[slug]` public author page
-- [ ] Add *"À la une — Articles"* spotlight to `app/page.tsx` and `components/HomePageClient.tsx`
-- [ ] Update `components/Navbar.tsx` (`Articles`, `Mon Studio`, `Mes Favoris`)
-- [ ] Extend `app/sitemap.ts` with live articles and active authors
-- [ ] Verify Milestone 3 (`tsc`, `lint`, `build`, scheduled-article 404 check)
+- [x] Build public query helpers in `lib/articles/queries.ts` using live predicate (plus pure helpers/tests in `lib/articles/public-filters.ts` & `tests/articles-public-filters.test.ts`)
+- [x] Build `/articles` (featured lead card, category/tag/language filters, full-text search, pagination)
+- [x] Build `/articles/[slug]` (reading view, author bio card, related articles, share actions, OpenGraph, `schema.org/Article` JSON-LD)
+- [x] Build `/authors/[slug]` public author page
+- [x] Add *"À la une — Articles"* spotlight via `components/home/FeaturedArticlesSection.tsx` in `app/page.tsx` (keeping `components/HomePageClient.tsx` untouched)
+- [x] Update `components/Navbar.tsx` (`Articles`, `Mon Studio`; `Mes favoris` deferred to Milestone 4 with `/saved`)
+- [x] Extend `app/sitemap.ts` with live articles and active authors
+- [x] Verify Milestone 3 (`17/17` unit tests, `next typegen`, `tsc --noEmit`, targeted `eslint` on new files pass; `npm run build` blocked offline on Google Fonts `Outfit`; live scheduled-article check ready for E2E in Milestone 4)
 
 ## Milestone 4 — Reader Engagement & Comment Moderation
 - [ ] Implement like & bookmark Server Actions with `lib/rateLimit.ts` protection
