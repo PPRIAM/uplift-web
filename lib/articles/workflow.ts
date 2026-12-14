@@ -61,7 +61,7 @@ export function canTransitionStatus(input: {
     return { allowed: false, error: 'Action réservée aux auteurs et administrateurs.' };
   }
 
-  // Création initiale
+  // Création initiale : vérifie les cibles autorisées pour l'auteur puis applique les invariants communs
   if (input.from === null) {
     if (input.actorRole === 'author' && input.to !== 'draft' && input.to !== 'pending_review') {
       return {
@@ -69,17 +69,16 @@ export function canTransitionStatus(input: {
         error: 'Un auteur peut uniquement créer un brouillon ou soumettre pour révision.',
       };
     }
-    return { allowed: true };
-  }
+  } else {
+    const allowedTargets =
+      input.actorRole === 'admin' ? ADMIN_TRANSITIONS[input.from] : AUTHOR_TRANSITIONS[input.from];
 
-  const allowedTargets =
-    input.actorRole === 'admin' ? ADMIN_TRANSITIONS[input.from] : AUTHOR_TRANSITIONS[input.from];
-
-  if (!allowedTargets.includes(input.to)) {
-    return {
-      allowed: false,
-      error: `Transition de statut non autorisée (${input.from} → ${input.to}).`,
-    };
+    if (!allowedTargets.includes(input.to)) {
+      return {
+        allowed: false,
+        error: `Transition de statut non autorisée (${input.from} → ${input.to}).`,
+      };
+    }
   }
 
   if (input.to === 'rejected' && !input.rejectionReason?.trim()) {

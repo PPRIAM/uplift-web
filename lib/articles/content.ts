@@ -57,7 +57,8 @@ export function normalizeSlug(raw: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 120);
+    .slice(0, 120)
+    .replace(/-+$/, '');
 }
 
 /**
@@ -100,7 +101,12 @@ export function sanitizeArticleHtml(dirtyHtml: string): string {
  * Extrait le texte brut lisible depuis un fragment HTML pour l'indexation FTS et le comptage de mots.
  */
 export function extractPlainText(html: string): string {
-  return sanitizeHtml(html, { allowedTags: [], allowedAttributes: {} })
+  // Préserve les séparations entre blocs HTML adjacents et sauts de ligne avant suppression des balises
+  const spaced = html
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(p|h[1-6]|li|blockquote|div|figcaption|pre|figure)>\s*/gi, '</$1> ');
+
+  return sanitizeHtml(spaced, { allowedTags: [], allowedAttributes: {} })
     .replace(/\u00a0/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

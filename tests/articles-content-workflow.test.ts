@@ -18,6 +18,11 @@ test('normalizeSlug nettoie les accents, espaces et ponctuations', () => {
   assert.equal(normalizeSlug("  L'avenir d'Haïti : Gonaïves 2026 ! "), 'l-avenir-d-haiti-gonaives-2026');
   assert.equal(normalizeSlug('---Kreyòl Ayisyen---'), 'kreyol-ayisyen');
   assert.equal(normalizeSlug('   '), '');
+  // Troncature à 120 caractères sans tiret final résiduel
+  const boundarySlug = normalizeSlug(`${'a'.repeat(119)} bb`);
+  assert.equal(boundarySlug.length <= 120, true);
+  assert.equal(boundarySlug.endsWith('-'), false);
+  assert.equal(boundarySlug, 'a'.repeat(119));
 });
 
 // Vérifie le calcul du temps de lecture à 200 mots/minute avec minimum 1 minute
@@ -76,6 +81,8 @@ test('processArticleContent transforme un document Tiptap JSON valide', () => {
   assert.equal(processed.contentText.includes('Ayibuzz Media met en lumière'), true);
   assert.equal(processed.readingTimeMinutes, 1);
   assert.equal(extractPlainText('<p>Un&nbsp;deux</p>').includes('Un'), true);
+  // Aucun collage de mots entre balises de bloc adjacentes ou <br/>
+  assert.equal(extractPlainText('<h2>Culture</h2><p>Jeunesse<br/>Haïti</p>'), 'Culture Jeunesse Haïti');
 });
 
 // Vérifie les transitions autorisées et bloquées de la machine d'états éditoriale
@@ -129,6 +136,32 @@ test('canTransitionStatus applique les permissions par rôle et règles de trans
   assert.equal(
     canTransitionStatus({ actorRole: 'admin', from: 'pending_review', to: 'scheduled', publishedAt: futureDate }).allowed,
     true
+  );
+
+  // Création initiale (from: null) : vérifie les rôles et les invariants de statut cible
+  assert.equal(
+    canTransitionStatus({ actorRole: 'attendee', from: null, to: 'draft' }).allowed,
+    false
+  );
+  assert.equal(
+    canTransitionStatus({ actorRole: 'author', from: null, to: 'published' }).allowed,
+    false
+  );
+  assert.equal(
+    canTransitionStatus({ actorRole: 'author', from: null, to: 'draft' }).allowed,
+    true
+  );
+  assert.equal(
+    canTransitionStatus({ actorRole: 'admin', from: null, to: 'scheduled' }).allowed,
+    false
+  );
+  assert.equal(
+    canTransitionStatus({ actorRole: 'admin', from: null, to: 'scheduled', publishedAt: futureDate }).allowed,
+    true
+  );
+  assert.equal(
+    canTransitionStatus({ actorRole: 'admin', from: null, to: 'rejected', rejectionReason: '  ' }).allowed,
+    false
   );
 });
 
