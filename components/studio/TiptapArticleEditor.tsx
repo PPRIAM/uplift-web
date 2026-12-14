@@ -12,6 +12,7 @@ import {
   List,
   ListOrdered,
   Quote,
+  Code,
   Code2,
   Link2,
   ImagePlus,
@@ -127,11 +128,14 @@ export default function TiptapArticleEditor({
   const handleAddYoutube = () => {
     const url = window.prompt('Collez l\'URL de la vidéo YouTube :');
     if (!url || !url.trim()) return;
-    editor.commands.setYoutubeVideo({
+    const inserted = editor.commands.setYoutubeVideo({
       src: url.trim(),
       width: 640,
       height: 360,
     });
+    if (!inserted) {
+      onUploadError?.('URL YouTube invalide. Veuillez coller un lien YouTube valide.');
+    }
   };
 
   // Téléverse une image dans article-media puis l'insère dans le document
@@ -236,6 +240,13 @@ export default function TiptapArticleEditor({
             onClick={() => editor.chain().focus().toggleBlockquote().run()}
           >
             <Quote size={16} />
+          </ToolbarBtn>
+          <ToolbarBtn
+            title="Code en ligne"
+            active={editor.isActive('code')}
+            onClick={() => editor.chain().focus().toggleCode().run()}
+          >
+            <Code size={16} />
           </ToolbarBtn>
           <ToolbarBtn
             title="Bloc de code"

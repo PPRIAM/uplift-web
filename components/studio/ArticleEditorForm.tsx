@@ -83,6 +83,7 @@ export default function ArticleEditorForm({
   const [showSidebar, setShowSidebar] = useState(true);
   const [previewMode, setPreviewMode] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pendingTag, setPendingTag] = useState(false);
   const [autosaveLabel, setAutosaveLabel] = useState('');
   const [uploadingCover, setUploadingCover] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
@@ -90,39 +91,54 @@ export default function ArticleEditorForm({
   );
 
   const isReadOnly = !isAdminUser && !isAuthorEditableStatus(status);
+  const canEditAsAuthorStatus = isAuthorEditableStatus(status);
   const canAutosave = Boolean(articleId) && status === 'draft' && title.trim().length > 0;
 
   // Enregistrement automatique différé uniquement sur un brouillon existant
   useEffect(() => {
-    if (!canAutosave || isReadOnly) return;
+    if (!canAutosave || isReadOnly || saving) return;
+    let active = true;
     const timer = setTimeout(async () => {
+      if (!active) return;
       setAutosaveLabel('Enregistrement auto...');
-      const res = await saveArticleDraft({
-        id: articleId,
-        title,
-        slug: slug || undefined,
-        excerpt,
-        coverImageUrl,
-        coverImageAlt,
-        categoryId: categoryId || null,
-        tagIds: selectedTagIds,
-        language,
-        contentJson,
-        seoTitle,
-        seoDescription,
-        submitForReview: false,
-      });
-      if (res.success && res.data) {
-        setAutosaveLabel(`Enregistré à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`);
-      } else {
-        setAutosaveLabel('');
+      try {
+        const res = await saveArticleDraft({
+          id: articleId,
+          title,
+          slug: slug || undefined,
+          excerpt,
+          coverImageUrl,
+          coverImageAlt,
+          categoryId: categoryId || null,
+          tagIds: selectedTagIds,
+          language,
+          contentJson,
+          seoTitle,
+          seoDescription,
+          submitForReview: false,
+        });
+        if (!active) return;
+        if (res.success && res.data) {
+          setPreviewHtml(res.data.contentHtml);
+          setAutosaveLabel(
+            `Enregistré à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+          );
+        } else {
+          setAutosaveLabel('');
+        }
+      } catch {
+        if (active) setAutosaveLabel('');
       }
     }, 3500);
 
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [
     canAutosave,
     isReadOnly,
+    saving,
     articleId,
     title,
     slug,
@@ -169,17 +185,22 @@ export default function ArticleEditorForm({
 
       setSlug(res.data.slug);
       setStatus(res.data.status);
+      setPreviewHtml(res.data.contentHtml);
       setFeedback({
         type: 'success',
         message: submitForReview
           ? 'Article soumis pour révision éditoriale !'
-          : 'Brouillon enregistré avec succès.',
+          : canEditAsAuthorStatus
+            ? 'Brouillon enregistré avec succès.'
+            : 'Modifications enregistrées avec succès.',
       });
 
       if (!articleId) {
         setArticleId(res.data.id);
         router.replace(`/studio/articles/${res.data.id}`);
       }
+    } catch {
+      setFeedback({ type: 'error', message: 'Erreur technique lors de l\'enregistrement.' });
     } finally {
       setSaving(false);
     }
@@ -209,20 +230,27 @@ export default function ArticleEditorForm({
   };
 
   const handleCreateTag = async () => {
-    if (!newTagName.trim()) return;
-    const res = await createTag(newTagName.trim());
-    if (!res.success || !res.data) {
-      setFeedback({ type: 'error', message: res.error || 'Impossible de créer le mot-clé.' });
-      return;
+    if (!newTagName.trim() || pendingTag) return;
+    setPendingTag(true);
+    try {
+      const res = await createTag(newTagName.trim());
+      if (!res.success || !res.data) {
+        setFeedback({ type: 'error', message: res.error || 'Impossible de créer le mot-clé.' });
+        return;
+      }
+      const createdTag = res.data;
+      if (!availableTags.some((t) => t.id === createdTag.id)) {
+        setAvailableTags((prev) => [...prev, createdTag]);
+      }
+      if (!selectedTagIds.includes(createdTag.id)) {
+        setSelectedTagIds((prev) => [...prev, createdTag.id]);
+      }
+      setNewTagName('');
+    } catch {
+      setFeedback({ type: 'error', message: 'Erreur technique lors de la création du mot-clé.' });
+    } finally {
+      setPendingTag(false);
     }
-    const createdTag = res.data;
-    if (!availableTags.some((t) => t.id === createdTag.id)) {
-      setAvailableTags((prev) => [...prev, createdTag]);
-    }
-    if (!selectedTagIds.includes(createdTag.id)) {
-      setSelectedTagIds((prev) => [...prev, createdTag.id]);
-    }
-    setNewTagName('');
   };
 
   const toggleTag = (tagId: string) => {
@@ -283,17 +311,19 @@ export default function ArticleEditorForm({
                 className="px-4 py-2 border-2 border-black rounded-lg bg-[#E0E7FF] text-[#0E1AD4] hover:bg-[#c7d2fe] font-bold text-xs flex items-center gap-1.5 shadow-[2px_2px_0px_0px_#000000] cursor-pointer disabled:opacity-50"
               >
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                Enregistrer brouillon
+                {canEditAsAuthorStatus ? 'Enregistrer brouillon' : 'Enregistrer les modifications'}
               </button>
 
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSave(true)}
-                className="px-4 py-2 border-2 border-black rounded-lg bg-[#0E1AD4] text-white hover:bg-[#0c16b3] font-bold text-xs flex items-center gap-1.5 shadow-[2px_2px_0px_0px_#000000] cursor-pointer disabled:opacity-50"
-              >
-                <Send size={14} /> Soumettre pour révision
-              </button>
+              {canEditAsAuthorStatus && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSave(true)}
+                  className="px-4 py-2 border-2 border-black rounded-lg bg-[#0E1AD4] text-white hover:bg-[#0c16b3] font-bold text-xs flex items-center gap-1.5 shadow-[2px_2px_0px_0px_#000000] cursor-pointer disabled:opacity-50"
+                >
+                  <Send size={14} /> Soumettre pour révision
+                </button>
+              )}
             </>
           )}
         </div>
@@ -504,18 +534,20 @@ export default function ArticleEditorForm({
                 <div className="flex gap-1.5">
                   <input
                     type="text"
+                    disabled={pendingTag}
                     value={newTagName}
                     onChange={(e) => setNewTagName(e.target.value)}
                     placeholder="Nouveau tag..."
-                    className="flex-1 px-2.5 py-1.5 border-2 border-black rounded-lg text-xs bg-[#F8FAFC]"
+                    className="flex-1 px-2.5 py-1.5 border-2 border-black rounded-lg text-xs bg-[#F8FAFC] disabled:opacity-50"
                   />
                   <button
                     type="button"
+                    disabled={pendingTag || !newTagName.trim()}
                     onClick={() => void handleCreateTag()}
-                    className="px-2.5 py-1.5 border-2 border-black rounded-lg bg-[#E0E7FF] text-[#0E1AD4] font-bold text-xs cursor-pointer"
+                    className="px-2.5 py-1.5 border-2 border-black rounded-lg bg-[#E0E7FF] text-[#0E1AD4] font-bold text-xs cursor-pointer disabled:opacity-50"
                     title="Ajouter le tag"
                   >
-                    <Plus size={14} />
+                    {pendingTag ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
                   </button>
                 </div>
               )}

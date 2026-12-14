@@ -72,6 +72,28 @@ export default async function StudioLayout({ children }: { children: React.React
             </Link>
           </div>
         </div>
+
+        {/* Barre de navigation responsive pour mobile (< sm) */}
+        <nav className="sm:hidden border-t border-slate-700 px-4 py-2 flex flex-wrap items-center gap-2 bg-[#0F172A]">
+          <Link
+            href="/studio"
+            className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-200 hover:bg-white/10 no-underline flex items-center gap-1.5"
+          >
+            <FileText size={14} /> Mes articles
+          </Link>
+          <Link
+            href="/studio/new"
+            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#0E1AD4] text-white hover:bg-[#1d2bf0] no-underline flex items-center gap-1.5"
+          >
+            <PenSquare size={14} /> Nouvel article
+          </Link>
+          <Link
+            href="/studio/profile"
+            className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-200 hover:bg-white/10 no-underline flex items-center gap-1.5"
+          >
+            <UserCircle size={14} /> Profil auteur
+          </Link>
+        </nav>
       </header>
 
       <main className="max-w-7xl mx-auto px-4 md:px-8 py-8">{children}</main>

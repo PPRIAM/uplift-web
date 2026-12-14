@@ -3,7 +3,7 @@
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 import { verifyAuthorOrAdmin } from '@/lib/auth/roles';
-import { normalizeSlug, processArticleContent } from '@/lib/articles/content';
+import { httpUrlSchema, normalizeSlug, processArticleContent } from '@/lib/articles/content';
 import {
   ARTICLE_LANGUAGES,
   canTransitionStatus,
@@ -56,7 +56,7 @@ const SaveArticleSchema = z.object({
   title: z.string().trim().min(1, 'Le titre est requis.').max(180),
   slug: z.string().trim().max(140).optional(),
   excerpt: z.string().trim().max(500).default(''),
-  coverImageUrl: z.string().trim().url('URL de couverture invalide.').optional().nullable().or(z.literal('')),
+  coverImageUrl: httpUrlSchema.optional().nullable().or(z.literal('')),
   coverImageAlt: z.string().trim().max(180).optional().nullable(),
   categoryId: z.string().uuid().optional().nullable().or(z.literal('')),
   tagIds: z.array(z.string().uuid()).max(10).default([]),
@@ -69,30 +69,37 @@ const SaveArticleSchema = z.object({
 
 const IdSchema = z.string().uuid('Identifiant d\'article invalide.');
 
-// Génère un slug unique en ajoutant -2, -3... lors de la création
+// Génère un slug unique en ajoutant -2, -3... lors de la création (plafonné à 50 tentatives)
 async function resolveUniqueArticleSlug(baseRaw: string, excludeArticleId?: string): Promise<string> {
   const base = normalizeSlug(baseRaw) || `article-${Date.now()}`;
   const supabaseAdmin = getSupabaseAdmin();
 
   let candidate = base;
   let suffix = 1;
-  while (true) {
+  for (let attempt = 0; attempt <= 50; attempt += 1) {
     let query = supabaseAdmin.from('articles').select('id').eq('slug', candidate);
     if (excludeArticleId) {
       query = query.neq('id', excludeArticleId);
     }
-    const { data } = await query.maybeSingle();
+    const { data, error } = await query.maybeSingle();
+    if (error) {
+      throw new Error(`Erreur lors de la vérification du slug : ${error.message}`);
+    }
     if (!data) return candidate;
     suffix += 1;
     candidate = `${base}-${suffix}`;
   }
+
+  return `${base}-${Date.now()}`;
 }
 
-function revalidateStudioAndEditorial(slug?: string) {
+function revalidateStudioAndEditorial(slug?: string, previousSlug?: string) {
   revalidatePath('/studio');
   revalidatePath('/admin/articles');
   revalidatePath('/articles');
+  revalidatePath('/');
   if (slug) revalidatePath(`/articles/${slug}`);
+  if (previousSlug && previousSlug !== slug) revalidatePath(`/articles/${previousSlug}`);
   revalidateTag('articles', 'default');
 }
 
@@ -230,7 +237,13 @@ export async function saveArticleDraft(
   input: z.input<typeof SaveArticleSchema>
 ): Promise<{
   success: boolean;
-  data?: { id: string; slug: string; status: ArticleStatus; updatedAt: string };
+  data?: {
+    id: string;
+    slug: string;
+    status: ArticleStatus;
+    updatedAt: string;
+    contentHtml: string;
+  };
   error?: string;
   diagnosticId?: string;
 }> {
@@ -261,18 +274,7 @@ export async function saveArticleDraft(
     const targetStatus: ArticleStatus = parsed.data.submitForReview ? 'pending_review' : 'draft';
     const categoryId = parsed.data.categoryId || null;
     const coverImageUrl = parsed.data.coverImageUrl || null;
-
-    if (parsed.data.submitForReview) {
-      const readiness = validateSubmissionReadiness({
-        title: parsed.data.title,
-        excerpt: parsed.data.excerpt,
-        categoryId,
-        contentText: processed.contentText,
-      });
-      if (!readiness.ready) {
-        return { success: false, error: readiness.error, diagnosticId };
-      }
-    }
+    const uniqueTagIds = Array.from(new Set(parsed.data.tagIds));
 
     const supabaseAdmin = getSupabaseAdmin();
 
@@ -314,6 +316,18 @@ export async function saveArticleDraft(
 
       if (!transition.allowed) {
         return { success: false, error: transition.error, diagnosticId };
+      }
+
+      if (nextStatus === 'pending_review' || nextStatus === 'published' || nextStatus === 'scheduled') {
+        const readiness = validateSubmissionReadiness({
+          title: parsed.data.title,
+          excerpt: parsed.data.excerpt,
+          categoryId,
+          contentText: processed.contentText,
+        });
+        if (!readiness.ready) {
+          return { success: false, error: readiness.error, diagnosticId };
+        }
       }
 
       // Vérifie les collisions en cas de modification manuelle du slug
@@ -365,21 +379,41 @@ export async function saveArticleDraft(
         .single();
 
       if (updateError) {
+        if (updateError.code === '23505') {
+          return {
+            success: false,
+            error: 'Ce slug est déjà utilisé par un autre article.',
+            diagnosticId,
+          };
+        }
         console.error(`[StudioArticles] Erreur update [${diagnosticId}]:`, updateError);
         return { success: false, error: 'Erreur lors de l\'enregistrement.', diagnosticId };
       }
 
       // Synchronise les mots-clés associés
-      await supabaseAdmin.from('article_tag_map').delete().eq('article_id', existing.id);
-      if (parsed.data.tagIds.length > 0) {
-        const tagRows = parsed.data.tagIds.map((tagId) => ({
+      const { error: deleteTagsError } = await supabaseAdmin
+        .from('article_tag_map')
+        .delete()
+        .eq('article_id', existing.id);
+
+      if (deleteTagsError) {
+        console.error(`[StudioArticles] Erreur suppression tags [${diagnosticId}]:`, deleteTagsError);
+        return { success: false, error: 'Erreur lors de la mise à jour des mots-clés.', diagnosticId };
+      }
+
+      if (uniqueTagIds.length > 0) {
+        const tagRows = uniqueTagIds.map((tagId) => ({
           article_id: existing.id,
           tag_id: tagId,
         }));
-        await supabaseAdmin.from('article_tag_map').insert(tagRows);
+        const { error: insertTagsError } = await supabaseAdmin.from('article_tag_map').insert(tagRows);
+        if (insertTagsError) {
+          console.error(`[StudioArticles] Erreur insertion tags [${diagnosticId}]:`, insertTagsError);
+          return { success: false, error: 'Erreur lors de l\'association des mots-clés.', diagnosticId };
+        }
       }
 
-      revalidateStudioAndEditorial(updated.slug);
+      revalidateStudioAndEditorial(updated.slug, existing.slug);
       return {
         success: true,
         data: {
@@ -387,8 +421,21 @@ export async function saveArticleDraft(
           slug: updated.slug,
           status: updated.status as ArticleStatus,
           updatedAt: updated.updated_at,
+          contentHtml: processed.contentHtml,
         },
       };
+    }
+
+    if (targetStatus === 'pending_review') {
+      const readiness = validateSubmissionReadiness({
+        title: parsed.data.title,
+        excerpt: parsed.data.excerpt,
+        categoryId,
+        contentText: processed.contentText,
+      });
+      if (!readiness.ready) {
+        return { success: false, error: readiness.error, diagnosticId };
+      }
     }
 
     // Création d'un nouvel article avec déduplication automatique du slug
@@ -418,16 +465,27 @@ export async function saveArticleDraft(
       .single();
 
     if (createError) {
+      if (createError.code === '23505') {
+        return {
+          success: false,
+          error: 'Ce slug est déjà utilisé par un autre article. Veuillez réessayer.',
+          diagnosticId,
+        };
+      }
       console.error(`[StudioArticles] Erreur insert [${diagnosticId}]:`, createError);
       return { success: false, error: 'Erreur lors de la création de l\'article.', diagnosticId };
     }
 
-    if (parsed.data.tagIds.length > 0) {
-      const tagRows = parsed.data.tagIds.map((tagId) => ({
+    if (uniqueTagIds.length > 0) {
+      const tagRows = uniqueTagIds.map((tagId) => ({
         article_id: created.id,
         tag_id: tagId,
       }));
-      await supabaseAdmin.from('article_tag_map').insert(tagRows);
+      const { error: insertTagsError } = await supabaseAdmin.from('article_tag_map').insert(tagRows);
+      if (insertTagsError) {
+        console.error(`[StudioArticles] Erreur insertion tags création [${diagnosticId}]:`, insertTagsError);
+        return { success: false, error: 'Erreur lors de l\'association des mots-clés.', diagnosticId };
+      }
     }
 
     revalidateStudioAndEditorial(created.slug);
@@ -438,6 +496,7 @@ export async function saveArticleDraft(
         slug: created.slug,
         status: created.status as ArticleStatus,
         updatedAt: created.updated_at,
+        contentHtml: processed.contentHtml,
       },
     };
   } catch (err) {
@@ -482,13 +541,23 @@ export async function withdrawArticleSubmission(id: string): Promise<{
       return { success: false, error: 'Seuls les articles en révision peuvent être retirés.', diagnosticId };
     }
 
-    const { error } = await supabaseAdmin
+    const { data: withdrawn, error } = await supabaseAdmin
       .from('articles')
       .update({ status: 'draft' })
-      .eq('id', article.id);
+      .eq('id', article.id)
+      .eq('status', 'pending_review')
+      .select('id')
+      .maybeSingle();
 
     if (error) {
       return { success: false, error: 'Impossible de retirer la soumission.', diagnosticId };
+    }
+    if (!withdrawn) {
+      return {
+        success: false,
+        error: 'Le statut de cet article a changé entre-temps. Veuillez actualiser.',
+        diagnosticId,
+      };
     }
 
     revalidateStudioAndEditorial(article.slug);
@@ -535,9 +604,23 @@ export async function deleteOwnDraft(id: string): Promise<{
       return { success: false, error: 'Seuls les brouillons peuvent être supprimés.', diagnosticId };
     }
 
-    const { error } = await supabaseAdmin.from('articles').delete().eq('id', article.id);
+    const { data: deleted, error } = await supabaseAdmin
+      .from('articles')
+      .delete()
+      .eq('id', article.id)
+      .eq('status', 'draft')
+      .select('id')
+      .maybeSingle();
+
     if (error) {
       return { success: false, error: 'Impossible de supprimer ce brouillon.', diagnosticId };
+    }
+    if (!deleted) {
+      return {
+        success: false,
+        error: 'Ce brouillon n\'est plus supprimable. Veuillez actualiser.',
+        diagnosticId,
+      };
     }
 
     revalidateStudioAndEditorial();

@@ -58,22 +58,32 @@ export default function StudioDashboardPage() {
       } else {
         setArticles(res.data || []);
       }
+    } catch {
+      setErrorMsg('Erreur technique lors du chargement de vos articles.');
     } finally {
       setLoading(false);
     }
   }, []);
 
+  // Chargement initial protégé contre le démontage
   useEffect(() => {
     let active = true;
-    listMyArticles().then((res) => {
-      if (!active) return;
-      if (!res.success) {
-        setErrorMsg(res.error || 'Impossible de charger vos articles.');
-      } else {
-        setArticles(res.data || []);
-      }
-      setLoading(false);
-    });
+    listMyArticles()
+      .then((res) => {
+        if (!active) return;
+        if (!res.success) {
+          setErrorMsg(res.error || 'Impossible de charger vos articles.');
+        } else {
+          setArticles(res.data || []);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setErrorMsg('Erreur technique lors du chargement de vos articles.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
@@ -81,6 +91,7 @@ export default function StudioDashboardPage() {
 
   const handleWithdraw = async (id: string) => {
     setBusyId(id);
+    setErrorMsg(null);
     try {
       const res = await withdrawArticleSubmission(id);
       if (!res.success) {
@@ -88,6 +99,8 @@ export default function StudioDashboardPage() {
       } else {
         await loadArticles();
       }
+    } catch {
+      setErrorMsg('Erreur technique lors du retrait de l\'article.');
     } finally {
       setBusyId(null);
     }
@@ -96,6 +109,7 @@ export default function StudioDashboardPage() {
   const handleDelete = async (id: string) => {
     if (!window.confirm('Supprimer définitivement ce brouillon ?')) return;
     setBusyId(id);
+    setErrorMsg(null);
     try {
       const res = await deleteOwnDraft(id);
       if (!res.success) {
@@ -103,10 +117,36 @@ export default function StudioDashboardPage() {
       } else {
         setArticles((prev) => prev.filter((a) => a.id !== id));
       }
+    } catch {
+      setErrorMsg('Erreur technique lors de la suppression du brouillon.');
     } finally {
       setBusyId(null);
     }
   };
+
+  const kpiStats = [
+    { label: 'Total', value: articles.length, accent: 'bg-white text-black' },
+    {
+      label: 'Brouillons',
+      value: articles.filter((a) => a.status === 'draft').length,
+      accent: 'bg-slate-100 text-slate-900',
+    },
+    {
+      label: 'En révision',
+      value: articles.filter((a) => a.status === 'pending_review').length,
+      accent: 'bg-amber-100 text-amber-950',
+    },
+    {
+      label: 'À corriger',
+      value: articles.filter((a) => a.status === 'rejected').length,
+      accent: 'bg-red-100 text-red-950',
+    },
+    {
+      label: 'Publiés / Programmés',
+      value: articles.filter((a) => a.status === 'published' || a.status === 'scheduled').length,
+      accent: 'bg-emerald-100 text-emerald-950',
+    },
+  ];
 
   const visible = articles.filter((a) => filter === 'all' || a.status === filter);
 
@@ -143,6 +183,21 @@ export default function StudioDashboardPage() {
           {errorMsg}
         </div>
       )}
+
+      {/* Cartes KPI néo-brutalistes de suivi éditorial */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {kpiStats.map((kpi) => (
+          <div
+            key={kpi.label}
+            className={`border-4 border-black rounded-2xl p-4 shadow-[4px_4px_0px_0px_#000000] ${kpi.accent}`}
+          >
+            <p className="text-[11px] font-mono font-extrabold uppercase tracking-wider text-slate-600">
+              {kpi.label}
+            </p>
+            <p className="font-display font-extrabold text-2xl mt-1">{kpi.value}</p>
+          </div>
+        ))}
+      </div>
 
       {/* Onglets de statut */}
       <div className="flex flex-wrap gap-2">

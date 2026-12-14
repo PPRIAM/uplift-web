@@ -21,17 +21,25 @@ export default function StudioProfilePage() {
     null
   );
 
+  // Chargement initial protégé contre le démontage
   useEffect(() => {
     let active = true;
-    getMyAuthorProfile().then((res) => {
-      if (!active) return;
-      if (res.success && res.data) {
-        setProfile(res.data);
-      } else {
-        setFeedback({ type: 'error', message: res.error || 'Profil introuvable.' });
-      }
-      setLoading(false);
-    });
+    getMyAuthorProfile()
+      .then((res) => {
+        if (!active) return;
+        if (res.success && res.data) {
+          setProfile(res.data);
+        } else {
+          setFeedback({ type: 'error', message: res.error || 'Profil introuvable.' });
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setFeedback({ type: 'error', message: 'Erreur technique lors du chargement du profil.' });
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
@@ -77,6 +85,8 @@ export default function StudioProfilePage() {
         setProfile(res.data);
         setFeedback({ type: 'success', message: 'Profil auteur mis à jour avec succès.' });
       }
+    } catch {
+      setFeedback({ type: 'error', message: 'Erreur technique lors de la sauvegarde.' });
     } finally {
       setSaving(false);
     }

@@ -22,7 +22,6 @@ export interface ArticleTagItem {
 }
 
 const CategoryPayloadSchema = z.object({
-  id: z.string().uuid().optional(),
   name: z.string().trim().min(2, 'Le nom doit contenir au moins 2 caractères.').max(60),
   slug: z.string().trim().max(80).optional(),
   description: z.string().trim().max(240).optional().nullable(),
@@ -40,10 +39,32 @@ const TagCreateSchema = z.object({
 
 const IdSchema = z.string().uuid('Identifiant invalide.');
 
+interface CategoryRow {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  color: string;
+  sort_order: number;
+}
+
+// Convertit une ligne SQL de catégorie en objet métier typé
+function mapCategoryRow(row: CategoryRow): ArticleCategoryItem {
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    description: row.description,
+    color: row.color,
+    sortOrder: row.sort_order,
+  };
+}
+
 function revalidateEditorialCaches() {
   revalidatePath('/admin/articles');
   revalidatePath('/studio');
   revalidatePath('/articles');
+  revalidatePath('/');
   revalidateTag('articles', 'default');
 }
 
@@ -82,14 +103,7 @@ export async function listCategoriesAndTags(): Promise<{
     return {
       success: true,
       data: {
-        categories: (catRes.data || []).map((c) => ({
-          id: c.id,
-          name: c.name,
-          slug: c.slug,
-          description: c.description,
-          color: c.color,
-          sortOrder: c.sort_order,
-        })),
+        categories: (catRes.data || []).map(mapCategoryRow),
         tags: tagRes.data || [],
       },
     };
@@ -148,6 +162,9 @@ export async function createCategory(input: {
 
     if (error) {
       const isUnique = error.code === '23505';
+      if (!isUnique) {
+        console.error(`[Taxonomy] Erreur createCategory [${diagnosticId}]:`, error);
+      }
       return {
         success: false,
         error: isUnique ? 'Une catégorie avec ce slug existe déjà.' : 'Erreur lors de la création.',
@@ -158,14 +175,7 @@ export async function createCategory(input: {
     revalidateEditorialCaches();
     return {
       success: true,
-      data: {
-        id: data.id,
-        name: data.name,
-        slug: data.slug,
-        description: data.description,
-        color: data.color,
-        sortOrder: data.sort_order,
-      },
+      data: mapCategoryRow(data),
     };
   } catch (err) {
     console.error(`[Taxonomy] Exception createCategory [${diagnosticId}]:`, err);
@@ -221,7 +231,13 @@ export async function updateCategory(input: {
       .single();
 
     if (error) {
+      if (error.code === 'PGRST116') {
+        return { success: false, error: 'Catégorie introuvable.', diagnosticId };
+      }
       const isUnique = error.code === '23505';
+      if (!isUnique) {
+        console.error(`[Taxonomy] Erreur updateCategory [${diagnosticId}]:`, error);
+      }
       return {
         success: false,
         error: isUnique ? 'Ce slug de catégorie est déjà utilisé.' : 'Erreur lors de la mise à jour.',
@@ -232,14 +248,7 @@ export async function updateCategory(input: {
     revalidateEditorialCaches();
     return {
       success: true,
-      data: {
-        id: data.id,
-        name: data.name,
-        slug: data.slug,
-        description: data.description,
-        color: data.color,
-        sortOrder: data.sort_order,
-      },
+      data: mapCategoryRow(data),
     };
   } catch (err) {
     console.error(`[Taxonomy] Exception updateCategory [${diagnosticId}]:`, err);
@@ -333,6 +342,18 @@ export async function createTag(name: string): Promise<{
       .single();
 
     if (error) {
+      // En cas de course critique sur le slug unique, on recharge le mot-clé déjà inséré
+      if (error.code === '23505') {
+        const { data: conflicted } = await supabaseAdmin
+          .from('article_tags')
+          .select('id, name, slug')
+          .eq('slug', slug)
+          .maybeSingle();
+
+        if (conflicted) {
+          return { success: true, data: conflicted };
+        }
+      }
       console.error(`[Taxonomy] Erreur createTag [${diagnosticId}]:`, error);
       return { success: false, error: 'Erreur lors de la création du mot-clé.', diagnosticId };
     }

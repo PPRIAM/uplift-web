@@ -13,6 +13,21 @@ export const TiptapDocSchema = z
 
 export type TiptapDoc = z.infer<typeof TiptapDocSchema>;
 
+/**
+ * Vérifie qu'une URL est bien formée et utilise exclusivement le protocole HTTP ou HTTPS.
+ */
+export function isSafeHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+// Schéma Zod réutilisable validant une URL HTTP ou HTTPS sûre
+export const httpUrlSchema = z.string().trim().refine(isSafeHttpUrl, 'URL HTTP ou HTTPS invalide.');
+
 // Liste stricte des balises HTML autorisées dans le contenu rendu d'un article
 const ALLOWED_TAGS = [
   'p',

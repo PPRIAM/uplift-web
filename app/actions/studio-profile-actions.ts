@@ -1,9 +1,9 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 import { verifyAuthorOrAdmin } from '@/lib/auth/roles';
-import { normalizeSlug } from '@/lib/articles/content';
+import { httpUrlSchema, normalizeSlug } from '@/lib/articles/content';
 import { getSupabaseAdmin } from '@/utils/supabase/admin';
 
 export interface AuthorProfileFormData {
@@ -20,13 +20,13 @@ export interface AuthorProfileFormData {
   };
 }
 
-const optionalUrl = z.string().trim().url('URL invalide.').optional().or(z.literal(''));
+const optionalUrl = httpUrlSchema.optional().nullable().or(z.literal(''));
 
 const UpdateAuthorProfileSchema = z.object({
   fullName: z.string().trim().min(2, 'Le nom doit contenir au moins 2 caractères.').max(100),
   slug: z.string().trim().min(2, 'Le slug doit contenir au moins 2 caractères.').max(80),
   bio: z.string().trim().max(600).default(''),
-  avatarUrl: z.string().trim().url('URL d\'avatar invalide.').optional().nullable().or(z.literal('')),
+  avatarUrl: optionalUrl,
   socialLinks: z
     .object({
       twitter: optionalUrl,
@@ -118,11 +118,21 @@ export async function updateMyAuthorProfile(
     }
 
     const normalizedSlug = normalizeSlug(parsed.data.slug);
-    if (!normalizedSlug) {
-      return { success: false, error: 'Le slug du profil est invalide.', diagnosticId };
+    if (normalizedSlug.length < 2) {
+      return {
+        success: false,
+        error: 'Le slug doit contenir au moins 2 caractères valides.',
+        diagnosticId,
+      };
     }
 
     const supabaseAdmin = getSupabaseAdmin();
+    const { data: previousProfile } = await supabaseAdmin
+      .from('profiles')
+      .select('slug')
+      .eq('id', auth.profile.id)
+      .maybeSingle();
+
     const { data: conflict } = await supabaseAdmin
       .from('profiles')
       .select('id')
@@ -155,13 +165,22 @@ export async function updateMyAuthorProfile(
       .single();
 
     if (error || !data) {
+      if (error?.code === '23505') {
+        return { success: false, error: 'Ce slug d\'auteur est déjà utilisé.', diagnosticId };
+      }
       console.error(`[StudioProfile] Erreur update [${diagnosticId}]:`, error);
       return { success: false, error: 'Impossible de mettre à jour le profil.', diagnosticId };
     }
 
+    const oldSlug = previousProfile?.slug;
     revalidatePath('/studio/profile');
+    if (oldSlug && oldSlug !== data.slug) {
+      revalidatePath(`/authors/${oldSlug}`);
+    }
     revalidatePath(`/authors/${data.slug}`);
     revalidatePath('/articles');
+    revalidatePath('/');
+    revalidateTag('articles', 'default');
 
     return {
       success: true,

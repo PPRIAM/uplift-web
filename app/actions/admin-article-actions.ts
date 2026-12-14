@@ -303,7 +303,7 @@ export async function reviewArticleAction(
     } else if (nextStatus === 'rejected') {
       updatePayload.rejection_reason = parsed.data.rejectionReason?.trim() || null;
       updatePayload.is_featured = false;
-    } else if (nextStatus === 'archived') {
+    } else if (nextStatus === 'archived' || nextStatus === 'draft') {
       updatePayload.is_featured = false;
     }
 
@@ -311,10 +311,18 @@ export async function reviewArticleAction(
       .from('articles')
       .update(updatePayload)
       .eq('id', article.id)
+      .eq('status', currentStatus)
       .select('id, status, published_at')
       .single();
 
     if (updateError || !updated) {
+      if (updateError?.code === 'PGRST116') {
+        return {
+          success: false,
+          error: 'Le statut de cet article a été modifié entre-temps. Veuillez actualiser.',
+          diagnosticId,
+        };
+      }
       console.error(`[AdminArticles] Erreur transition [${diagnosticId}]:`, updateError);
       return { success: false, error: 'Impossible de mettre à jour le statut.', diagnosticId };
     }

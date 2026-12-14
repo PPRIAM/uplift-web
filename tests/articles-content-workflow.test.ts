@@ -6,7 +6,9 @@ import {
   computeReadingTimeMinutes,
   sanitizeArticleHtml,
   processArticleContent,
+  isSafeHttpUrl,
 } from '../lib/articles/content.ts';
+import { buildEditorArticleExtensions } from '../lib/articles/tiptap-extensions.ts';
 import {
   isAuthorEditableStatus,
   canTransitionStatus,
@@ -87,6 +89,9 @@ test('processArticleContent transforme un document Tiptap JSON valide', () => {
 
 // Vérifie les transitions autorisées et bloquées de la machine d'états éditoriale
 test('canTransitionStatus applique les permissions par rôle et règles de transition', () => {
+  const futureDate = new Date(Date.now() + 3600_000).toISOString();
+  const pastDate = new Date(Date.now() - 3600_000).toISOString();
+
   assert.equal(isAuthorEditableStatus('draft'), true);
   assert.equal(isAuthorEditableStatus('rejected'), true);
   assert.equal(isAuthorEditableStatus('pending_review'), true);
@@ -98,7 +103,7 @@ test('canTransitionStatus applique les permissions par rôle et règles de trans
     false
   );
   assert.equal(
-    canTransitionStatus({ actorRole: 'author', from: 'draft', to: 'scheduled', publishedAt: '2027-01-01T12:00:00Z' }).allowed,
+    canTransitionStatus({ actorRole: 'author', from: 'draft', to: 'scheduled', publishedAt: futureDate }).allowed,
     false
   );
 
@@ -127,8 +132,6 @@ test('canTransitionStatus applique les permissions par rôle et règles de trans
   );
 
   // La programmation exige une date future valide
-  const futureDate = new Date(Date.now() + 3600_000).toISOString();
-  const pastDate = new Date(Date.now() - 3600_000).toISOString();
   assert.equal(
     canTransitionStatus({ actorRole: 'admin', from: 'pending_review', to: 'scheduled', publishedAt: pastDate }).allowed,
     false
@@ -182,4 +185,25 @@ test('validateSubmissionReadiness bloque les soumissions incomplètes', () => {
     contentText: 'Un article complet avec un contenu éditorial structuré et suffisant pour lecture.',
   });
   assert.equal(ready.ready, true);
+});
+
+// Vérifie que isSafeHttpUrl accepte uniquement http/https et rejette les schémas dangereux
+test('isSafeHttpUrl valide strictement les URLs HTTP et HTTPS', () => {
+  assert.equal(isSafeHttpUrl('https://ayibuzz-media.com/articles/culture'), true);
+  assert.equal(isSafeHttpUrl('http://localhost:3000/test'), true);
+  assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeHttpUrl('data:text/html,<script>alert(1)</script>'), false);
+  assert.equal(isSafeHttpUrl('ftp://example.com/file.png'), false);
+  assert.equal(isSafeHttpUrl('not-a-valid-url'), false);
+  assert.equal(isSafeHttpUrl(''), false);
+});
+
+// Vérifie la construction des extensions Tiptap de l'éditeur Studio (avec Placeholder)
+test('buildEditorArticleExtensions construit les extensions éditeur attendues', () => {
+  const extensions = buildEditorArticleExtensions('Écrivez ici...');
+  const names = extensions.map((ext) => ext.name);
+  assert.equal(names.includes('placeholder'), true);
+  assert.equal(names.includes('image'), true);
+  assert.equal(names.includes('youtube'), true);
+  assert.equal(names.includes('textAlign'), true);
 });

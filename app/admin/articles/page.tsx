@@ -17,6 +17,8 @@ import {
   AlertCircle,
   CheckCircle2,
   X,
+  RotateCcw,
+  Loader2,
 } from 'lucide-react';
 import {
   getAdminArticlePreview,
@@ -32,6 +34,7 @@ import {
   deleteCategory,
   deleteTag,
   listCategoriesAndTags,
+  updateCategory,
   type ArticleCategoryItem,
   type ArticleTagItem,
 } from '@/app/actions/article-taxonomy-actions';
@@ -46,6 +49,14 @@ const STATUS_STYLE: Record<ArticleStatus, { label: string; className: string }> 
   published: { label: 'Publié', className: 'bg-emerald-200 text-emerald-950' },
   archived: { label: 'Archivé', className: 'bg-slate-300 text-slate-700' },
 };
+
+/**
+ * Charge en parallèle la liste des articles Admin et la taxonomie éditoriale.
+ */
+async function fetchEditorialData() {
+  const [artRes, taxRes] = await Promise.all([listAdminArticles(), listCategoriesAndTags()]);
+  return { artRes, taxRes };
+}
 
 /**
  * Bureau éditorial Admin permettant de réviser, publier, programmer,
@@ -65,31 +76,30 @@ export default function AdminArticlesPage() {
 
   // États des modales éditoriales (aperçu, programmation, rejet)
   const [previewArticle, setPreviewArticle] = useState<AdminArticlePreview | null>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
   const [scheduleTarget, setScheduleTarget] = useState<AdminArticleItem | null>(null);
   const [scheduleDateTime, setScheduleDateTime] = useState('');
   const [rejectTarget, setRejectTarget] = useState<AdminArticleItem | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Formulaire de création catégorie & tag
+  // Formulaire de création / édition catégorie & tag
+  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [catName, setCatName] = useState('');
   const [catColor, setCatColor] = useState('#0E1AD4');
   const [catDesc, setCatDesc] = useState('');
+  const [catSortOrder, setCatSortOrder] = useState(0);
   const [tagName, setTagName] = useState('');
+  const [taxonomyBusy, setTaxonomyBusy] = useState(false);
 
-  // Rechargement manuel des articles et de la taxonomie après une action
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [artRes, taxRes] = await Promise.all([listAdminArticles(), listCategoriesAndTags()]);
+  // Applique les données éditoriales reçues sans modifier le filtre actif
+  const applyEditorialBundle = useCallback(
+    (bundle: Awaited<ReturnType<typeof fetchEditorialData>>) => {
+      const { artRes, taxRes } = bundle;
       if (!artRes.success) {
         setFeedback({ type: 'error', message: artRes.error || 'Erreur chargement articles.' });
       } else {
-        const list = artRes.data || [];
-        setArticles(list);
-        if (list.some((a) => a.status === 'pending_review')) {
-          setStatusFilter((prev) => (prev === 'all' ? 'pending_review' : prev));
-        }
+        setArticles(artRes.data || []);
       }
       if (!taxRes.success) {
         setFeedback((prev) =>
@@ -99,33 +109,32 @@ export default function AdminArticlesPage() {
         setCategories(taxRes.data.categories);
         setTags(taxRes.data.tags);
       }
+    },
+    []
+  );
+
+  // Rechargement manuel des articles et de la taxonomie après une action
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const bundle = await fetchEditorialData();
+      applyEditorialBundle(bundle);
+    } catch {
+      setFeedback({ type: 'error', message: 'Erreur technique lors du rechargement.' });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyEditorialBundle]);
 
-  // Chargement initial protégé contre l'unmount et conforme à react-hooks/set-state-in-effect
+  // Chargement initial protégé contre le démontage et conforme à react-hooks/set-state-in-effect
   useEffect(() => {
     let active = true;
-    Promise.all([listAdminArticles(), listCategoriesAndTags()])
-      .then(([artRes, taxRes]) => {
+    fetchEditorialData()
+      .then((bundle) => {
         if (!active) return;
-        if (!artRes.success) {
-          setFeedback({ type: 'error', message: artRes.error || 'Erreur chargement articles.' });
-        } else {
-          const list = artRes.data || [];
-          setArticles(list);
-          if (list.some((a) => a.status === 'pending_review')) {
-            setStatusFilter((prev) => (prev === 'all' ? 'pending_review' : prev));
-          }
-        }
-        if (!taxRes.success) {
-          setFeedback((prev) =>
-            prev ?? { type: 'error', message: taxRes.error || 'Erreur chargement taxonomie.' }
-          );
-        } else if (taxRes.data) {
-          setCategories(taxRes.data.categories);
-          setTags(taxRes.data.tags);
+        applyEditorialBundle(bundle);
+        if (bundle.artRes.success && (bundle.artRes.data || []).some((a) => a.status === 'pending_review')) {
+          setStatusFilter((prev) => (prev === 'all' ? 'pending_review' : prev));
         }
       })
       .catch(() => {
@@ -139,18 +148,40 @@ export default function AdminArticlesPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [applyEditorialBundle]);
+
+  // Ferme les modales actives avec la touche Échap
+  useEffect(() => {
+    if (!previewArticle && !scheduleTarget && !rejectTarget) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setPreviewArticle(null);
+        setScheduleTarget(null);
+        setRejectTarget(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [previewArticle, scheduleTarget, rejectTarget]);
 
   const pendingCount = articles.filter((a) => a.status === 'pending_review').length;
 
   // Ouvre la modale d'aperçu avec le HTML assaini de l'article
   const handleOpenPreview = async (id: string) => {
-    const res = await getAdminArticlePreview(id);
-    if (!res.success || !res.data) {
-      setFeedback({ type: 'error', message: res.error || "Impossible de charger l'aperçu." });
-      return;
+    if (previewLoadingId) return;
+    setPreviewLoadingId(id);
+    try {
+      const res = await getAdminArticlePreview(id);
+      if (!res.success || !res.data) {
+        setFeedback({ type: 'error', message: res.error || "Impossible de charger l'aperçu." });
+        return;
+      }
+      setPreviewArticle(res.data);
+    } catch {
+      setFeedback({ type: 'error', message: "Erreur technique lors du chargement de l'aperçu." });
+    } finally {
+      setPreviewLoadingId(null);
     }
-    setPreviewArticle(res.data);
   };
 
   // Exécute une transition éditoriale Admin (publier, programmer, rejeter, archiver, restaurer)
@@ -178,6 +209,8 @@ export default function AdminArticlesPage() {
       setRejectTarget(null);
       setRejectionReason('');
       await loadAll();
+    } catch {
+      setFeedback({ type: 'error', message: 'Erreur technique lors de l\'action éditoriale.' });
     } finally {
       setBusyId(null);
     }
@@ -198,61 +231,146 @@ export default function AdminArticlesPage() {
           prev.map((a) => (a.id === item.id ? { ...a, isFeatured: !a.isFeatured } : a))
         );
       }
+    } catch {
+      setFeedback({ type: 'error', message: 'Erreur technique lors de la mise en avant.' });
     } finally {
       setBusyId(null);
     }
   };
 
-  // Crée une nouvelle catégorie éditoriale
-  const handleAddCategory = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const res = await createCategory({ name: catName, color: catColor, description: catDesc });
-    if (!res.success || !res.data) {
-      setFeedback({ type: 'error', message: res.error || 'Erreur création catégorie.' });
-      return;
-    }
+  const resetCategoryForm = () => {
+    setEditingCategoryId(null);
     setCatName('');
+    setCatColor('#0E1AD4');
     setCatDesc('');
-    setCategories((prev) => [...prev, res.data!]);
-    setFeedback({ type: 'success', message: 'Catégorie ajoutée.' });
+    setCatSortOrder(0);
   };
 
-  // Supprime une catégorie éditoriale après vérification du résultat serveur
+  const startEditCategory = (cat: ArticleCategoryItem) => {
+    setEditingCategoryId(cat.id);
+    setCatName(cat.name);
+    setCatColor(cat.color);
+    setCatDesc(cat.description || '');
+    setCatSortOrder(cat.sortOrder);
+  };
+
+  // Crée ou met à jour une catégorie éditoriale puis recharge les articles
+  const handleSubmitCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (taxonomyBusy) return;
+    setTaxonomyBusy(true);
+    setFeedback(null);
+    try {
+      const safeOrder = Number.isFinite(catSortOrder) ? Math.max(0, Math.min(999, catSortOrder)) : 0;
+      if (editingCategoryId) {
+        const res = await updateCategory({
+          id: editingCategoryId,
+          name: catName,
+          color: catColor,
+          description: catDesc || null,
+          sortOrder: safeOrder,
+        });
+        if (!res.success || !res.data) {
+          setFeedback({ type: 'error', message: res.error || 'Erreur mise à jour catégorie.' });
+          return;
+        }
+        resetCategoryForm();
+        setFeedback({ type: 'success', message: 'Catégorie mise à jour.' });
+        await loadAll();
+      } else {
+        const res = await createCategory({
+          name: catName,
+          color: catColor,
+          description: catDesc || null,
+          sortOrder: safeOrder,
+        });
+        if (!res.success || !res.data) {
+          setFeedback({ type: 'error', message: res.error || 'Erreur création catégorie.' });
+          return;
+        }
+        resetCategoryForm();
+        setFeedback({ type: 'success', message: 'Catégorie ajoutée.' });
+        await loadAll();
+      }
+    } catch {
+      setFeedback({ type: 'error', message: 'Erreur technique sur la catégorie.' });
+    } finally {
+      setTaxonomyBusy(false);
+    }
+  };
+
+  // Supprime une catégorie éditoriale après confirmation et recharge les articles
   const handleDeleteCategory = async (categoryId: string) => {
-    const res = await deleteCategory(categoryId);
-    if (!res.success) {
-      setFeedback({ type: 'error', message: res.error || 'Erreur suppression catégorie.' });
+    if (taxonomyBusy) return;
+    if (!window.confirm('Supprimer cette catégorie ? Les articles associés perdront leur catégorie.')) {
       return;
     }
-    setCategories((prev) => prev.filter((c) => c.id !== categoryId));
-    setFeedback({ type: 'success', message: 'Catégorie supprimée.' });
+    setTaxonomyBusy(true);
+    setFeedback(null);
+    try {
+      const res = await deleteCategory(categoryId);
+      if (!res.success) {
+        setFeedback({ type: 'error', message: res.error || 'Erreur suppression catégorie.' });
+        return;
+      }
+      if (editingCategoryId === categoryId) {
+        resetCategoryForm();
+      }
+      setFeedback({ type: 'success', message: 'Catégorie supprimée.' });
+      await loadAll();
+    } catch {
+      setFeedback({ type: 'error', message: 'Erreur technique lors de la suppression.' });
+    } finally {
+      setTaxonomyBusy(false);
+    }
   };
 
   // Crée un nouveau mot-clé éditorial
   const handleAddTag = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await createTag(tagName);
-    if (!res.success || !res.data) {
-      setFeedback({ type: 'error', message: res.error || 'Erreur création mot-clé.' });
-      return;
+    if (taxonomyBusy || !tagName.trim()) return;
+    setTaxonomyBusy(true);
+    setFeedback(null);
+    try {
+      const res = await createTag(tagName);
+      if (!res.success || !res.data) {
+        setFeedback({ type: 'error', message: res.error || 'Erreur création mot-clé.' });
+        return;
+      }
+      setTagName('');
+      if (!tags.some((t) => t.id === res.data!.id)) {
+        setTags((prev) => [...prev, res.data!]);
+      }
+      setFeedback({ type: 'success', message: 'Mot-clé ajouté.' });
+    } catch {
+      setFeedback({ type: 'error', message: 'Erreur technique lors de la création du mot-clé.' });
+    } finally {
+      setTaxonomyBusy(false);
     }
-    setTagName('');
-    if (!tags.some((t) => t.id === res.data!.id)) {
-      setTags((prev) => [...prev, res.data!]);
-    }
-    setFeedback({ type: 'success', message: 'Mot-clé ajouté.' });
   };
 
   // Supprime un mot-clé éditorial après vérification du résultat serveur
   const handleDeleteTag = async (tagId: string) => {
-    const res = await deleteTag(tagId);
-    if (!res.success) {
-      setFeedback({ type: 'error', message: res.error || 'Erreur suppression mot-clé.' });
-      return;
+    if (taxonomyBusy) return;
+    setTaxonomyBusy(true);
+    setFeedback(null);
+    try {
+      const res = await deleteTag(tagId);
+      if (!res.success) {
+        setFeedback({ type: 'error', message: res.error || 'Erreur suppression mot-clé.' });
+        return;
+      }
+      setTags((prev) => prev.filter((t) => t.id !== tagId));
+      setFeedback({ type: 'success', message: 'Mot-clé supprimé.' });
+    } catch {
+      setFeedback({ type: 'error', message: 'Erreur technique lors de la suppression du mot-clé.' });
+    } finally {
+      setTaxonomyBusy(false);
     }
-    setTags((prev) => prev.filter((t) => t.id !== tagId));
-    setFeedback({ type: 'success', message: 'Mot-clé supprimé.' });
   };
+
+  const isValidScheduleDate =
+    Boolean(scheduleDateTime) && !Number.isNaN(Date.parse(scheduleDateTime));
 
   const filtered = articles.filter((a) => {
     const matchStatus = statusFilter === 'all' || a.status === statusFilter;
@@ -413,6 +531,9 @@ export default function AdminArticlesPage() {
                         </td>
                         <td className="py-3 px-4">
                           <p className="font-semibold text-black">{a.authorName}</p>
+                          {a.authorEmail && (
+                            <p className="text-xs font-mono text-slate-500 truncate">{a.authorEmail}</p>
+                          )}
                         </td>
                         <td className="py-3 px-4">
                           <span
@@ -440,11 +561,17 @@ export default function AdminArticlesPage() {
                           <div className="flex justify-end flex-wrap gap-1.5">
                             <button
                               type="button"
+                              disabled={previewLoadingId === a.id}
                               onClick={() => void handleOpenPreview(a.id)}
-                              className="p-1.5 border-2 border-black rounded-lg bg-white cursor-pointer"
+                              className="p-1.5 border-2 border-black rounded-lg bg-white cursor-pointer disabled:opacity-50"
                               title="Aperçu"
+                              aria-label="Aperçu de l'article"
                             >
-                              <Eye size={14} />
+                              {previewLoadingId === a.id ? (
+                                <Loader2 size={14} className="animate-spin" />
+                              ) : (
+                                <Eye size={14} />
+                              )}
                             </button>
                             <Link
                               href={`/studio/articles/${a.id}`}
@@ -453,13 +580,13 @@ export default function AdminArticlesPage() {
                             >
                               <Edit3 size={14} />
                             </Link>
-                            {a.status !== 'published' && a.status !== 'archived' && (
+                            {a.status !== 'published' && (
                               <button
                                 type="button"
                                 disabled={busyId === a.id}
                                 onClick={() => void runEditorialAction(a.id, 'publish')}
-                                className="p-1.5 border-2 border-black rounded-lg bg-emerald-200 text-emerald-950 cursor-pointer"
-                                title="Publier maintenant"
+                                className="p-1.5 border-2 border-black rounded-lg bg-emerald-200 text-emerald-950 cursor-pointer disabled:opacity-50"
+                                title={a.status === 'archived' ? 'Republier' : 'Publier maintenant'}
                               >
                                 <Check size={14} />
                               </button>
@@ -491,14 +618,36 @@ export default function AdminArticlesPage() {
                               </button>
                             )}
                             {(a.status === 'published' || a.status === 'scheduled') && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busyId === a.id}
+                                  onClick={() => void runEditorialAction(a.id, 'restore_draft')}
+                                  className="p-1.5 border-2 border-black rounded-lg bg-amber-100 text-amber-900 cursor-pointer disabled:opacity-50"
+                                  title="Dépublier (repasser en brouillon)"
+                                >
+                                  <RotateCcw size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyId === a.id}
+                                  onClick={() => void runEditorialAction(a.id, 'archive')}
+                                  className="p-1.5 border-2 border-black rounded-lg bg-slate-200 text-slate-800 cursor-pointer disabled:opacity-50"
+                                  title="Archiver"
+                                >
+                                  <Archive size={14} />
+                                </button>
+                              </>
+                            )}
+                            {a.status === 'archived' && (
                               <button
                                 type="button"
                                 disabled={busyId === a.id}
-                                onClick={() => void runEditorialAction(a.id, 'archive')}
-                                className="p-1.5 border-2 border-black rounded-lg bg-slate-200 text-slate-800 cursor-pointer"
-                                title="Archiver"
+                                onClick={() => void runEditorialAction(a.id, 'restore_draft')}
+                                className="p-1.5 border-2 border-black rounded-lg bg-amber-100 text-amber-900 cursor-pointer disabled:opacity-50"
+                                title="Restaurer en brouillon"
                               >
-                                <Archive size={14} />
+                                <RotateCcw size={14} />
                               </button>
                             )}
                           </div>
@@ -515,58 +664,104 @@ export default function AdminArticlesPage() {
         <div className="grid md:grid-cols-2 gap-6">
           {/* Gestion des catégories */}
           <div className="bg-white border-4 border-black rounded-2xl p-5 shadow-[6px_6px_0px_0px_#000000] flex flex-col gap-4">
-            <h3 className="font-display font-extrabold text-lg text-black">Catégories</h3>
-            <form onSubmit={(e) => void handleAddCategory(e)} className="flex flex-col gap-2.5">
+            <h3 className="font-display font-extrabold text-lg text-black">
+              {editingCategoryId ? 'Modifier la catégorie' : 'Catégories'}
+            </h3>
+            <form onSubmit={(e) => void handleSubmitCategory(e)} className="flex flex-col gap-2.5">
               <div className="flex gap-2">
                 <input
                   type="text"
                   required
+                  disabled={taxonomyBusy}
                   value={catName}
                   onChange={(e) => setCatName(e.target.value)}
                   placeholder="Nom de catégorie"
-                  className="flex-1 px-3 py-2 border-2 border-black rounded-lg text-sm bg-[#F8FAFC]"
+                  className="flex-1 px-3 py-2 border-2 border-black rounded-lg text-sm bg-[#F8FAFC] disabled:opacity-50"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={999}
+                  disabled={taxonomyBusy}
+                  value={catSortOrder}
+                  onChange={(e) => setCatSortOrder(Number(e.target.value))}
+                  title="Ordre d'affichage (0-999)"
+                  aria-label="Ordre d'affichage de la catégorie"
+                  className="w-20 px-2.5 py-2 border-2 border-black rounded-lg text-sm font-mono bg-[#F8FAFC] disabled:opacity-50"
                 />
                 <input
                   type="color"
+                  disabled={taxonomyBusy}
                   value={catColor}
                   onChange={(e) => setCatColor(e.target.value)}
-                  className="w-12 h-10 border-2 border-black rounded-lg cursor-pointer"
+                  aria-label="Couleur de la catégorie"
+                  className="w-12 h-10 border-2 border-black rounded-lg cursor-pointer disabled:opacity-50"
                 />
               </div>
               <input
                 type="text"
+                disabled={taxonomyBusy}
                 value={catDesc}
                 onChange={(e) => setCatDesc(e.target.value)}
                 placeholder="Description courte (optionnel)"
-                className="px-3 py-2 border-2 border-black rounded-lg text-xs bg-[#F8FAFC]"
+                className="px-3 py-2 border-2 border-black rounded-lg text-xs bg-[#F8FAFC] disabled:opacity-50"
               />
-              <button
-                type="submit"
-                className="px-4 py-2 border-2 border-black rounded-lg bg-[#0E1AD4] text-white font-bold text-xs cursor-pointer w-fit"
-              >
-                Ajouter la catégorie
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={taxonomyBusy}
+                  className="px-4 py-2 border-2 border-black rounded-lg bg-[#0E1AD4] text-white font-bold text-xs cursor-pointer w-fit flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {taxonomyBusy && <Loader2 size={12} className="animate-spin" />}
+                  {editingCategoryId ? 'Enregistrer la catégorie' : 'Ajouter la catégorie'}
+                </button>
+                {editingCategoryId && (
+                  <button
+                    type="button"
+                    disabled={taxonomyBusy}
+                    onClick={resetCategoryForm}
+                    className="px-3 py-2 border-2 border-black rounded-lg bg-white text-black font-bold text-xs cursor-pointer disabled:opacity-50"
+                  >
+                    Annuler
+                  </button>
+                )}
+              </div>
             </form>
 
             <div className="divide-y divide-slate-200 border-t-2 border-black pt-2">
               {categories.map((cat) => (
                 <div key={cat.id} className="py-2.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className="w-4 h-4 rounded-full border border-black"
+                      className="w-4 h-4 rounded-full border border-black flex-shrink-0"
                       style={{ backgroundColor: cat.color }}
                     />
-                    <span className="font-bold text-sm text-black">{cat.name}</span>
-                    <span className="text-xs font-mono text-slate-400">/{cat.slug}</span>
+                    <span className="font-bold text-sm text-black truncate">{cat.name}</span>
+                    <span className="text-xs font-mono text-slate-400 truncate">/{cat.slug}</span>
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-600">
+                      #{cat.sortOrder}
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteCategory(cat.id)}
-                    className="p-1.5 border border-black rounded bg-red-50 text-red-700 cursor-pointer"
-                    title="Supprimer"
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <button
+                      type="button"
+                      disabled={taxonomyBusy}
+                      onClick={() => startEditCategory(cat)}
+                      className="p-1.5 border border-black rounded bg-[#E0E7FF] text-[#0E1AD4] cursor-pointer disabled:opacity-50"
+                      title="Modifier la catégorie"
+                    >
+                      <Edit3 size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={taxonomyBusy}
+                      onClick={() => void handleDeleteCategory(cat.id)}
+                      className="p-1.5 border border-black rounded bg-red-50 text-red-700 cursor-pointer disabled:opacity-50"
+                      title="Supprimer"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -579,15 +774,18 @@ export default function AdminArticlesPage() {
               <input
                 type="text"
                 required
+                disabled={taxonomyBusy}
                 value={tagName}
                 onChange={(e) => setTagName(e.target.value)}
                 placeholder="Nouveau tag..."
-                className="flex-1 px-3 py-2 border-2 border-black rounded-lg text-sm bg-[#F8FAFC]"
+                className="flex-1 px-3 py-2 border-2 border-black rounded-lg text-sm bg-[#F8FAFC] disabled:opacity-50"
               />
               <button
                 type="submit"
-                className="px-4 py-2 border-2 border-black rounded-lg bg-[#0E1AD4] text-white font-bold text-xs cursor-pointer"
+                disabled={taxonomyBusy}
+                className="px-4 py-2 border-2 border-black rounded-lg bg-[#0E1AD4] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
               >
+                {taxonomyBusy && <Loader2 size={12} className="animate-spin" />}
                 Ajouter
               </button>
             </form>
@@ -601,9 +799,11 @@ export default function AdminArticlesPage() {
                   #{tag.name}
                   <button
                     type="button"
+                    disabled={taxonomyBusy}
                     onClick={() => void handleDeleteTag(tag.id)}
-                    className="text-red-600 cursor-pointer"
+                    className="text-red-600 cursor-pointer disabled:opacity-50"
                     title="Supprimer le tag"
+                    aria-label={`Supprimer le mot-clé ${tag.name}`}
                   >
                     <X size={12} />
                   </button>
@@ -616,11 +816,19 @@ export default function AdminArticlesPage() {
 
       {/* Modale d'aperçu d'article */}
       {previewArticle && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-preview-title"
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+        >
           <div className="bg-white border-4 border-black rounded-2xl max-w-3xl w-full max-h-[85vh] overflow-y-auto p-6 shadow-[8px_8px_0px_0px_#000000]">
             <div className="flex justify-between items-start gap-4 border-b-2 border-black pb-4 mb-4">
               <div>
-                <h3 className="font-display font-extrabold text-2xl text-black">
+                <h3
+                  id="modal-preview-title"
+                  className="font-display font-extrabold text-2xl text-black"
+                >
                   {previewArticle.title}
                 </h3>
                 <p className="text-xs font-mono text-slate-500 mt-1">
@@ -629,6 +837,7 @@ export default function AdminArticlesPage() {
               </div>
               <button
                 type="button"
+                aria-label="Fermer l'aperçu"
                 onClick={() => setPreviewArticle(null)}
                 className="p-1.5 border-2 border-black rounded-lg cursor-pointer"
               >
@@ -652,11 +861,26 @@ export default function AdminArticlesPage() {
 
       {/* Modale de programmation */}
       {scheduleTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-schedule-title"
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+        >
           <div className="bg-white border-4 border-black rounded-2xl max-w-md w-full p-6 shadow-[8px_8px_0px_0px_#000000]">
-            <h3 className="font-display font-extrabold text-xl text-black mb-2">
-              Programmer la publication
-            </h3>
+            <div className="flex justify-between items-start gap-4 mb-2">
+              <h3 id="modal-schedule-title" className="font-display font-extrabold text-xl text-black">
+                Programmer la publication
+              </h3>
+              <button
+                type="button"
+                aria-label="Fermer la programmation"
+                onClick={() => setScheduleTarget(null)}
+                className="p-1 border-2 border-black rounded-lg cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
             <p className="text-xs text-slate-600 mb-4">{scheduleTarget.title}</p>
             <input
               type="datetime-local"
@@ -674,12 +898,13 @@ export default function AdminArticlesPage() {
               </button>
               <button
                 type="button"
-                disabled={!scheduleDateTime || busyId === scheduleTarget.id}
-                onClick={() =>
+                disabled={!isValidScheduleDate || busyId === scheduleTarget.id}
+                onClick={() => {
+                  if (!isValidScheduleDate) return;
                   void runEditorialAction(scheduleTarget.id, 'schedule', {
                     publishedAt: new Date(scheduleDateTime).toISOString(),
-                  })
-                }
+                  });
+                }}
                 className="px-4 py-2 border-2 border-black rounded-lg bg-[#0E1AD4] text-white font-bold text-xs cursor-pointer disabled:opacity-50"
               >
                 Confirmer
@@ -691,11 +916,26 @@ export default function AdminArticlesPage() {
 
       {/* Modale de rejet éditorial */}
       {rejectTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-reject-title"
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+        >
           <div className="bg-white border-4 border-black rounded-2xl max-w-md w-full p-6 shadow-[8px_8px_0px_0px_#000000]">
-            <h3 className="font-display font-extrabold text-xl text-black mb-2">
-              Renvoyer pour corrections
-            </h3>
+            <div className="flex justify-between items-start gap-4 mb-2">
+              <h3 id="modal-reject-title" className="font-display font-extrabold text-xl text-black">
+                Renvoyer pour corrections
+              </h3>
+              <button
+                type="button"
+                aria-label="Fermer la fenêtre de rejet"
+                onClick={() => setRejectTarget(null)}
+                className="p-1 border-2 border-black rounded-lg cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
             <p className="text-xs text-slate-600 mb-3">{rejectTarget.title}</p>
             <textarea
               rows={4}
