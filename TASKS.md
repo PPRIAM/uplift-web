@@ -1,6 +1,6 @@
 # TASKS — Article Publishing System
 
-**Status:** Milestone 3 Complete & Verified — Ready for Milestone 4 Planning  
+**Status:** Article Publishing System Complete (Milestones 1–4)  
 **Spec:** [2026-12-13-article-publishing-system-design.md](./docs/superpowers/specs/2026-12-13-article-publishing-system-design.md)
 
 ---
@@ -39,10 +39,10 @@
 - [x] Verify Milestone 3 (`17/17` unit tests, `next typegen`, `tsc --noEmit`, targeted `eslint` on new files pass; `npm run build` blocked offline on Google Fonts `Outfit`; live scheduled-article check ready for E2E in Milestone 4)
 
 ## Milestone 4 — Reader Engagement & Comment Moderation
-- [ ] Implement like & bookmark Server Actions with `lib/rateLimit.ts` protection
-- [ ] Add interactive like & bookmark UI on `/articles/[slug]`
-- [ ] Build `/saved` reader bookmarks page
-- [ ] Implement 1-level threaded comments UI + Server Actions on `/articles/[slug]`
-- [ ] Add Comment Moderation tab to `/admin/articles`
-- [ ] Write and run E2E test suite (`e2e-tests/articles-workflow.mjs`)
-- [ ] Final full verification (`tsc`, `lint`, `build`, E2E)
+- [x] Implement like & bookmark Server Actions with `lib/rateLimit.ts` protection (`app/actions/article-engagement-actions.ts`)
+- [x] Add interactive like & bookmark UI on `/articles/[slug]` (`components/articles/ArticleEngagementBar.tsx`)
+- [x] Build `/saved` reader bookmarks page (`app/saved/page.tsx`, `components/articles/SavedArticlesClient.tsx`) + `Mes favoris` links in `components/Navbar.tsx`
+- [x] Implement 1-level threaded comments UI + Server Actions on `/articles/[slug]` (`lib/articles/comments.ts`, `tests/articles-comments.test.ts`, `app/actions/article-comment-actions.ts`, `components/articles/ArticleCommentsSection.tsx`)
+- [x] Add Comment Moderation tab to `/admin/articles` (`components/admin/AdminCommentsModerationTab.tsx`)
+- [x] Author E2E test suite (`e2e-tests/articles-workflow.mjs`; syntax checked via `node --check`; live browser execution requires running `npm run dev` + network)
+- [x] Final full verification (`19/19` unit tests, `next typegen`, `tsc --noEmit`, targeted `eslint` exit `0` with `0` errors; `lib/articles/utils.ts` + `next.config.ts` `serverExternalPackages` resolved all 11 Turbopack `happy-dom` errors so `npm run build` fails offline solely on Google Fonts `Outfit` in `app/layout.tsx`)

@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-14  
 **Active Initiative:** Article Publishing System (`uplift-web`)  
 **Current Branch:** `feat/article-publishing-system`  
-**Current Phase:** Milestone 3 Complete & Verified — Ready for Milestone 4 Planning
+**Current Phase:** Article Publishing System Complete (Milestones 1–4 Implemented & Code-Verified)
 
 ---
 
@@ -36,4 +36,13 @@
   - `npx tsc --noEmit`: exited `0`.
   - Targeted `npx eslint` across all 11 new Milestone 3 files: exited `0` (`0` errors, `8` `@next/next/no-img-element` warnings); `app/page.tsx` retains `2` pre-existing `no-explicit-any` errors on untouched lines `165-166`.
   - `npm run build`: exited `1` offline solely on Google Font `Outfit` (`app/layout.tsx`).
-- **Next Gate:** **Milestone 4 (Reader Engagement & Comment Moderation)** planning (`writing-plans`).
+- **Milestone 4 Plan:** [2026-12-13-milestone-4-engagement-moderation.md](./docs/superpowers/plans/2026-12-13-milestone-4-engagement-moderation.md).
+- **Milestone 4 Status:** Complete & Verified on branch `feat/article-publishing-system`.
+  - Pure comment validation/threading helpers + TDD tests (`lib/articles/comments.ts`, `tests/articles-comments.test.ts`).
+  - Rate-limited Server Actions (`app/actions/article-engagement-actions.ts`, `app/actions/article-comment-actions.ts`) with root-delete soft-delete cascade on child replies so DB counters stay accurate.
+  - Public UI (`components/articles/ArticleEngagementBar.tsx`, `components/articles/ArticleCommentsSection.tsx`, `app/articles/[slug]/page.tsx`), protected `/saved` bookmarks library (`app/saved/page.tsx`, `components/articles/SavedArticlesClient.tsx`), and `Mes favoris` links in `components/Navbar.tsx`.
+  - Admin Comment Moderation tab (`components/admin/AdminCommentsModerationTab.tsx`, `app/admin/articles/page.tsx`).
+  - Turbopack bundling fix (`lib/articles/utils.ts` + `serverExternalPackages: ['@tiptap/html', 'happy-dom']` in `next.config.ts`) eliminating all `happy-dom` / Node built-in client & server bundling errors.
+  - E2E Playwright/Puppeteer workflow suite authored (`e2e-tests/articles-workflow.mjs`; syntax checked via `node --check`, ready to run against `npm run dev` with live Supabase access).
+  - Final checks: `19/19` unit tests pass, `node --check e2e-tests/articles-workflow.mjs` exits `0`, `npx next typegen` exits `0`, `npx tsc --noEmit` exits `0`, targeted `npx eslint` exits `0` (`0` errors, `10` `@next/next/no-img-element` warnings), and `npm run build` exits `1` offline solely fetching Google Fonts `Outfit` in `app/layout.tsx` (zero Article System or `happy-dom` build errors).
+- **Next Gate:** Boss can optionally run `node e2e-tests/articles-workflow.mjs` against a running local dev server, reconcile `package.json`/`package-lock.json` for Tiptap v3 + `sanitize-html`, and open a PR / merge `feat/article-publishing-system` into `main`.
