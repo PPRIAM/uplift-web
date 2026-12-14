@@ -4,7 +4,12 @@ import type { Metadata } from 'next';
 import { ArrowLeft, Clock, Calendar } from 'lucide-react';
 import ArticleCard from '@/components/articles/ArticleCard';
 import ArticleShareBar from '@/components/articles/ArticleShareBar';
+import ArticleEngagementBar from '@/components/articles/ArticleEngagementBar';
+import ArticleCommentsSection from '@/components/articles/ArticleCommentsSection';
 import { getPublicArticleBySlug, getRelatedArticles } from '@/lib/articles/queries';
+import { getReaderArticleEngagementState } from '@/app/actions/article-engagement-actions';
+import { listPublicArticleComments } from '@/app/actions/article-comment-actions';
+import { getCurrentUserProfile } from '@/lib/auth/roles';
 import {
   buildArticleJsonLd,
   formatArticleDateFr,
@@ -87,7 +92,13 @@ export default async function ArticleDetailPage({
     notFound();
   }
 
-  const related = await getRelatedArticles(article.id, article.category?.id || null, 3);
+  const [related, engagement, initialComments, currentUser] = await Promise.all([
+    getRelatedArticles(article.id, article.category?.id || null, 3),
+    getReaderArticleEngagementState(article.id),
+    listPublicArticleComments(article.id),
+    getCurrentUserProfile(),
+  ]);
+  const isAuthenticated = Boolean(currentUser);
   const dateText = formatArticleDateFr(article.publishedAt || article.updatedAt);
   const jsonLd = buildArticleJsonLd({
     title: article.title,
@@ -211,6 +222,17 @@ export default async function ArticleDetailPage({
           dangerouslySetInnerHTML={{ __html: article.contentHtml }}
         />
 
+        {/* Barre d'interactions J'aime et Favori */}
+        <ArticleEngagementBar
+          articleId={article.id}
+          articleSlug={article.slug}
+          initialLikesCount={article.likesCount}
+          initialCommentsCount={initialComments.length}
+          initialLiked={engagement.liked}
+          initialBookmarked={engagement.bookmarked}
+          isAuthenticated={isAuthenticated}
+        />
+
         {/* Mots-clés */}
         {article.tags.length > 0 && (
           <div className="flex flex-wrap gap-2 mt-6">
@@ -277,6 +299,14 @@ export default async function ArticleDetailPage({
             </div>
           </div>
         </section>
+
+        {/* Commentaires des lecteurs */}
+        <ArticleCommentsSection
+          articleId={article.id}
+          articleSlug={article.slug}
+          initialComments={initialComments}
+          isAuthenticated={isAuthenticated}
+        />
       </article>
 
       {/* Articles similaires */}

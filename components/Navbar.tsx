@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/authStore';
 import { useState, useEffect } from 'react';
 import { createClient } from '@/utils/supabase/client';
-import { ChevronDown, LogOut, User, LayoutDashboard, Menu, X, PenSquare } from 'lucide-react';
+import { ChevronDown, LogOut, User, LayoutDashboard, Menu, X, PenSquare, Bookmark } from 'lucide-react';
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -155,6 +155,13 @@ export default function Navbar() {
                       >
                         <User size={15} /> Mes réservations
                       </Link>
+                      <Link
+                        href="/saved"
+                        onClick={() => setDropdownOpen(false)}
+                        className="flex items-center gap-2.5 px-3 py-2.5 rounded-[6px] text-sm font-semibold text-[#334155] hover:bg-[#0E1AD4]/5 no-underline transition-colors"
+                      >
+                        <Bookmark size={15} /> Mes favoris
+                      </Link>
                       <div className="h-px bg-slate-200 my-1" />
                       <button
                         onClick={handleLogout}
@@ -260,6 +267,13 @@ export default function Navbar() {
                   className="flex items-center gap-2.5 px-4 py-3 rounded-[12px] text-base font-semibold text-[#334155] no-underline hover:bg-[#0E1AD4]/5"
                 >
                   <User size={18} /> Mes réservations
+                </Link>
+                <Link
+                  href="/saved"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 px-4 py-3 rounded-[12px] text-base font-semibold text-[#334155] no-underline hover:bg-[#0E1AD4]/5"
+                >
+                  <Bookmark size={18} /> Mes favoris
                 </Link>
                 <button
                   onClick={handleLogout}
