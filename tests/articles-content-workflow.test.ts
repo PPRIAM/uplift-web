@@ -5,6 +5,7 @@ import {
   extractPlainText,
   computeReadingTimeMinutes,
   sanitizeArticleHtml,
+  renderTiptapDocToHtml,
   processArticleContent,
   isSafeHttpUrl,
 } from '../lib/articles/content.ts';
@@ -206,4 +207,128 @@ test('buildEditorArticleExtensions construit les extensions éditeur attendues',
   assert.equal(names.includes('image'), true);
   assert.equal(names.includes('youtube'), true);
   assert.equal(names.includes('textAlign'), true);
+});
+
+// Vérifie la sérialisation HTML pure de tous les nœuds et marques Tiptap et le rejet des médias dangereux
+test('renderTiptapDocToHtml et processArticleContent gèrent tous les nœuds, marques et cas limites', () => {
+  const emptyDoc = processArticleContent({ type: 'doc', content: null });
+  assert.equal(emptyDoc.contentHtml, '');
+  assert.equal(emptyDoc.contentText, '');
+  assert.equal(emptyDoc.readingTimeMinutes, 1);
+
+  const complexDoc = {
+    type: 'doc' as const,
+    content: [
+      {
+        type: 'heading',
+        attrs: { level: 1, textAlign: 'center' },
+        content: [{ type: 'text', text: 'Titre H1 normalisé' }],
+      },
+      {
+        type: 'paragraph',
+        attrs: { textAlign: 'right' },
+        content: [
+          {
+            type: 'text',
+            text: 'Texte <script>xss</script> ',
+            marks: [{ type: 'bold' }, { type: 'italic' }, { type: 'underline' }],
+          },
+          {
+            type: 'text',
+            text: 'barré',
+            marks: [{ type: 'strike' }, { type: 'code' }],
+          },
+          { type: 'hardBreak' },
+          {
+            type: 'text',
+            text: 'Lien sûr',
+            marks: [{ type: 'link', attrs: { href: 'https://ayibuzz-media.com/articles' } }],
+          },
+          {
+            type: 'text',
+            text: 'Lien bloqué',
+            marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }],
+          },
+        ],
+      },
+      {
+        type: 'bulletList',
+        content: [
+          {
+            type: 'listItem',
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Puce un' }] }],
+          },
+        ],
+      },
+      {
+        type: 'orderedList',
+        content: [
+          {
+            type: 'listItem',
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Numéro un' }] }],
+          },
+        ],
+      },
+      {
+        type: 'blockquote',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Citation locale' }] }],
+      },
+      {
+        type: 'codeBlock',
+        content: [{ type: 'text', text: 'const x = "<tag>";' }],
+      },
+      { type: 'horizontalRule' },
+      {
+        type: 'image',
+        attrs: { src: 'https://ayibuzz-media.com/cover.jpg', alt: 'Couverture', width: 800, height: 450 },
+      },
+      {
+        type: 'image',
+        attrs: { src: 'javascript:alert(2)', alt: 'Bloqué' },
+      },
+      {
+        type: 'youtube',
+        attrs: { src: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
+      },
+      {
+        type: 'youtube',
+        attrs: { src: 'https://youtu.be/abcDEF12345?t=10' },
+      },
+      {
+        type: 'youtube',
+        attrs: { src: 'https://youtube.com/shorts/zyxWVU98765' },
+      },
+      {
+        type: 'youtube',
+        attrs: { src: 'https://evil.example.com/embed/dQw4w9WgXcQ' },
+      },
+      {
+        type: 'calloutCustomInconnu',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Contenu repli' }] }],
+      },
+    ],
+  };
+
+  const rendered = renderTiptapDocToHtml(complexDoc);
+  assert.equal(rendered.includes('youtube-nocookie.com/embed/dQw4w9WgXcQ'), true);
+  assert.equal(rendered.includes('youtube-nocookie.com/embed/abcDEF12345'), true);
+  assert.equal(rendered.includes('youtube-nocookie.com/embed/zyxWVU98765'), true);
+  assert.equal(rendered.includes('evil.example.com'), false);
+
+  const processed = processArticleContent(complexDoc);
+  assert.equal(processed.contentHtml.includes('<h2 style="text-align:center">Titre H1 normalisé</h2>'), true);
+  assert.equal(processed.contentHtml.includes('<p style="text-align:right">'), true);
+  assert.equal(processed.contentHtml.includes('<u><em><strong>Texte &lt;script&gt;xss&lt;/script&gt; </strong></em></u>'), true);
+  assert.equal(processed.contentHtml.includes('<code><s>barré</s></code>'), true);
+  assert.equal(processed.contentHtml.includes('<br />'), true);
+  assert.equal(processed.contentHtml.includes('href="https://ayibuzz-media.com/articles"'), true);
+  assert.equal(processed.contentHtml.includes('javascript:'), false);
+  assert.equal(processed.contentHtml.includes('<ul><li><p>Puce un</p></li></ul>'), true);
+  assert.equal(processed.contentHtml.includes('<ol><li><p>Numéro un</p></li></ol>'), true);
+  assert.equal(processed.contentHtml.includes('<blockquote><p>Citation locale</p></blockquote>'), true);
+  assert.equal(processed.contentHtml.includes('<pre><code>const x = "&lt;tag&gt;";</code></pre>'), true);
+  assert.equal(processed.contentHtml.includes('<hr />'), true);
+  assert.equal(processed.contentHtml.includes('<img src="https://ayibuzz-media.com/cover.jpg" alt="Couverture" width="800" height="450" />'), true);
+  assert.equal(processed.contentHtml.includes('Contenu repli'), true);
+  assert.equal(processed.contentText.includes('Puce un Numéro un'), true);
 });

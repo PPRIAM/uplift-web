@@ -2,7 +2,6 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  serverExternalPackages: ['@tiptap/html', 'happy-dom'],
   images: {
     remotePatterns: [
       {

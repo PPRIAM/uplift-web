@@ -267,7 +267,8 @@ export async function saveArticleDraft(
     let processed;
     try {
       processed = processArticleContent(parsed.data.contentJson);
-    } catch {
+    } catch (err) {
+      console.error(`[Studio] Erreur processArticleContent [${diagnosticId}]:`, err);
       return { success: false, error: 'Format du contenu Tiptap invalide.', diagnosticId };
     }
 
