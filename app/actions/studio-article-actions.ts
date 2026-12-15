@@ -55,7 +55,7 @@ const SaveArticleSchema = z.object({
   id: z.string().uuid().optional(),
   title: z.string().trim().min(1, 'Le titre est requis.').max(180),
   slug: z.string().trim().max(140).optional(),
-  excerpt: z.string().trim().max(500).default(''),
+  excerpt: z.string().trim().max(4000, 'Le résumé ne peut pas dépasser 4000 caractères.').default(''),
   coverImageUrl: httpUrlSchema.optional().nullable().or(z.literal('')),
   coverImageAlt: z.string().trim().max(180).optional().nullable(),
   categoryId: z.string().uuid().optional().nullable().or(z.literal('')),

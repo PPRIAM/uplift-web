@@ -458,11 +458,17 @@ export default function ArticleEditorForm({
             </div>
 
             <div>
-              <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-600 font-mono mb-1.5">
-                Résumé / Chapô
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-600 font-mono">
+                  Résumé / Chapô
+                </label>
+                <span className="text-[11px] font-mono text-slate-500">
+                  {excerpt.length}/4000
+                </span>
+              </div>
               <textarea
                 rows={3}
+                maxLength={4000}
                 disabled={isReadOnly}
                 value={excerpt}
                 onChange={(e) => setExcerpt(e.target.value)}
